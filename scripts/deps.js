@@ -4,7 +4,7 @@ const { execSync, spawn } = require("child_process");
 const http = require("http");
 const path = require("path");
 const fs   = require("fs");
-const { c } = require("./ui");
+const { c, I, spinner } = require("./ui");
 const { detectPython } = require("./python");
 const { isPortOpen }   = require("./browser");
 const { LOG_FILE }     = require("./home");
@@ -71,22 +71,24 @@ async function startServer() {
     stdio:       ["ignore", logFd, logFd],
     cwd:         ROOT,
     windowsHide: true,
+    // UTF-8 log on Windows too (else "—" lands as cp1252 bytes); Playwright's Node
+    // driver inherits this env, so its deprecation warnings stay out of the log
+    env:         { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8", NODE_NO_WARNINGS: "1" },
   });
   child.unref();
   fs.closeSync(logFd);
 
   // uvicorn binds the port only after app startup, so open port == ready
-  process.stderr.write(`${c.dim}Starting server...${c.reset}`);
+  const spin = spinner("starting templlm");
   let ready = false;
-  for (let i = 0; i < 90 && !ready; i++) {
-    await new Promise(r => setTimeout(r, 1000));
-    process.stderr.write(".");
+  for (let i = 0; i < 180 && !ready; i++) {
+    await new Promise(r => setTimeout(r, 500));
     ready = await isPortOpen(PORT);
   }
-  process.stderr.write("\n");
+  spin.stop();
   if (ready) return true;
 
-  console.error(`${c.red}Server failed to start.${c.reset}`);
+  console.error(`${c.red}${I.err} Server failed to start.${c.reset}`);
   if (fs.existsSync(LOG_FILE)) {
     const log = fs.readFileSync(LOG_FILE, "utf8").trim().split("\n").slice(-20).join("\n");
     if (log) {

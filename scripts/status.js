@@ -4,9 +4,9 @@
 const path     = require("path");
 const readline = require("readline");
 const { spawnSync } = require("child_process");
-const { c, confirm } = require("./ui");
+const { c, I, SITES, confirm } = require("./ui");
 const { isPortOpen, getMode, ensureBrowser, CDP_PORT } = require("./browser");
-const { startServer, PORT } = require("./deps");
+const { startServer, api, PORT } = require("./deps");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -26,90 +26,90 @@ const killServer  = () => killMatching(path.join(ROOT, "run.py"));
 const killBrowser = () => killMatching(`--remote-debugging-port=${CDP_PORT}`);
 
 async function stopAll(mode) {
-  process.stdout.write(`${c.dim}Stopping server...${c.reset}`);
+  process.stdout.write(`  ${c.dim}stopping server${c.reset}`);
   killServer();
   for (let i = 0; i < 10; i++) {
-    if (!(await isPortOpen(PORT))) { process.stdout.write(` ${c.green}✓${c.reset}\n`); break; }
+    if (!(await isPortOpen(PORT))) break;
     await new Promise(r => setTimeout(r, 500));
   }
+  process.stdout.write(`  ${c.green}${I.ok}${c.reset}\n`);
   if (mode === "cdp") {
-    process.stdout.write(`${c.dim}Stopping browser...${c.reset}`);
+    process.stdout.write(`  ${c.dim}stopping Chrome${c.reset}`);
     killBrowser();
-    process.stdout.write(` ${c.green}✓${c.reset}\n`);
+    process.stdout.write(`  ${c.green}${I.ok}${c.reset}\n`);
   }
 }
 
-async function run() {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+const row = (on, label, colour, detail) =>
+  console.log(`    ${on ? c.green + "●" : c.surface + "○"}${c.reset} ${colour}${label.padEnd(9)}${c.reset} ${c.dim}${detail}${c.reset}`);
 
+async function run() {
   const mode      = getMode();
   const serverUp  = await isPortOpen(PORT);
   const browserUp = mode === "cdp" ? await isPortOpen(CDP_PORT) : true;
   const active    = serverUp && browserUp;
 
-  console.log(`\n${c.bold}templlm status${c.reset}  ${c.dim}(mode: ${mode})${c.reset}`);
+  console.log(`\n  ${c.bold}${c.mauve}templlm${c.reset}  ${c.dim}${mode === "cdp" ? "your Chrome (CDP)" : "headless Chromium"}${c.reset}\n`);
+  row(serverUp, "server", c.text, serverUp ? `http://127.0.0.1:${PORT}` : "not running");
+  if (mode === "cdp") row(browserUp, "chrome", c.text, browserUp ? `CDP :${CDP_PORT}` : "not running");
+  if (serverUp) {
+    try {
+      const h = await api("GET", "/health");
+      for (const [k, s] of Object.entries(h.sites || {})) {
+        const def = h.default_provider === k ? `  ${c.mauve}default${c.reset}` : "";
+        row(s.tab_open, SITES[k].name, SITES[k].color, (s.tab_open ? "tab open" : "opens on first use") + def);
+      }
+    } catch {}
+  }
+  console.log();
+
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
   if (active) {
-    console.log(`API: ${c.green}● ACTIVE${c.reset}`);
-    if (mode === "cdp") {
-      console.log(`  ${c.dim}server :${PORT} ✓   browser CDP :${CDP_PORT} ✓${c.reset}`);
-    } else {
-      console.log(`  ${c.dim}server :${PORT} ✓${c.reset}`);
-    }
-    console.log();
-
-    const turnOff = await confirm(rl, "Turn it off?", false);
+    const turnOff = await confirm(rl, "  Turn it off?", false);
     rl.close();
     if (turnOff) await stopAll(mode);
     return;
 
   } else if (serverUp && !browserUp) {
-    console.log(`API: ${c.yellow}◑ PARTIAL${c.reset}  ${c.dim}(server up, browser missing on :${CDP_PORT})${c.reset}\n`);
-
-    const fix = await confirm(rl, "Start the browser?", true);
+    console.log(`  ${c.yellow}${I.warn} the server is up but templlm's Chrome is not${c.reset}\n`);
+    const fix = await confirm(rl, "  Start Chrome?", true);
     rl.close();
     if (fix) {
-      const ok = await ensureBrowser();
-      if (ok) {
-        console.log(`${c.green}✓ Browser started. API is now ACTIVE.${c.reset}`);
+      if (await ensureBrowser()) {
+        console.log(`  ${c.green}${I.ok} Chrome started, all running${c.reset}`);
         _supervisor(mode);
       } else {
-        console.log(`${c.red}✗ Could not start browser. Run \`templlm init\` to reconfigure.${c.reset}`);
+        console.log(`  ${c.red}${I.err} could not start Chrome${c.reset}  ${c.dim}run templlm init to reconfigure${c.reset}`);
       }
     }
     return;
 
   } else {
-    console.log(`API: ${c.dim}○ DOWN${c.reset}\n`);
-
-    const turnOn = await confirm(rl, "Start it?", true);
+    const turnOn = await confirm(rl, "  Start it?", true);
     rl.close();
-    if (!turnOn) { console.log(`${c.dim}Stayed off.${c.reset}`); return; }
+    if (!turnOn) { console.log(`  ${c.dim}stayed off${c.reset}`); return; }
 
-    if (mode === "cdp") {
-      const browserOk = await ensureBrowser();
-      if (!browserOk) {
-        console.log(`${c.red}Chrome not found. Run \`templlm init\` to configure.${c.reset}`);
-        return;
-      }
+    if (mode === "cdp" && !(await ensureBrowser())) {
+      console.log(`  ${c.red}${I.err} Chrome not found${c.reset}  ${c.dim}run templlm init to configure${c.reset}`);
+      return;
     }
-    const serverOk = await startServer();
-    if (!serverOk) {
+    if (!(await startServer())) {
       if (mode === "cdp") killBrowser();
       return;
     }
-    console.log(`\n${c.green}● API is ACTIVE${c.reset}`);
+    console.log(`  ${c.green}${I.ok} templlm is running${c.reset}`);
     _supervisor(mode);
   }
 }
 
 function _supervisor(mode) {
-  console.log(`${c.dim}[Supervisor] Monitoring... Ctrl+C to stop.${c.reset}`);
+  console.log(`  ${c.dim}watching it; Ctrl+C to stop watching (templlm keeps running)${c.reset}`);
   setInterval(async () => {
     const sUp = await isPortOpen(PORT);
     const bUp = mode === "cdp" ? await isPortOpen(CDP_PORT) : true;
     if (!sUp || !bUp) {
-      console.log(`\n${c.red}${!bUp ? "Browser" : "Server"} went down — shutting everything off.${c.reset}`);
+      console.log(`\n  ${c.red}${I.err} ${!bUp ? "Chrome" : "the server"} went down, shutting everything off${c.reset}`);
       await stopAll(mode);
       process.exit(1);
     }

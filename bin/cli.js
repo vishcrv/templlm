@@ -4,34 +4,125 @@
 const fs       = require("fs");
 const readline = require("readline");
 const { parseArgs } = require("util");
-const { c }    = require("../scripts/ui");
+const { c, I, SITES, siteTag, spinner, width } = require("../scripts/ui");
+const { createRenderer } = require("../scripts/render");
 const { isPortOpen, getMode, ensureBrowser } = require("../scripts/browser");
 const { startServer, api, PORT } = require("../scripts/deps");
-const { ENV_PATH, LOG_FILE, USAGE_FILE, migrate, readEnv, setEnv } = require("../scripts/home");
+const { HOME, ENV_PATH, LOG_FILE, USAGE_FILE, migrate, readEnv, setEnv } = require("../scripts/home");
 const { version } = require("../package.json");
 
-const SITES = { chatgpt: "ChatGPT", claude: "Claude" };
 const ALIAS = { gpt: "chatgpt", chatgpt: "chatgpt", claude: "claude" };
+// Rendered answers + footer on a terminal (or FORCE_COLOR); raw markdown when piped
+const TTY   = process.stdout.isTTY || !!process.env.FORCE_COLOR;
+
+// ── Messages ──────────────────────────────────────────────────────────────────
+
+// An error with the next step spelled out
+function fail(msg) {
+  const hint = /not logged in/i.test(msg)  ? "log in to it in templlm's Chrome window, or run templlm init"
+             : /cloudflare/i.test(msg)     ? "tick the check in templlm's Chrome window, then ask again"
+             : /ECONNREFUSED|socket hang up/i.test(msg) ? "the server stopped; ask again to restart it, or see templlm logs"
+             : "";
+  console.error(`${c.red}${I.err} ${msg.split("\n")[0]}${c.reset}`);
+  if (hint) console.error(`  ${c.dim}${I.info} ${hint}${c.reset}`);
+}
 
 // ── Server management ─────────────────────────────────────────────────────────
 
 async function ensureBackend() {
   if (getMode() === "cdp" && !(await ensureBrowser())) {
-    console.error(`${c.red}Chrome not found or won't start.${c.reset} Run \`templlm init\` to reconfigure.`);
+    fail("Chrome not found or won't start");
+    console.error(`  ${c.dim}${I.info} run templlm init to reconfigure${c.reset}`);
     process.exit(1);
   }
   if (!(await isPortOpen(PORT)) && !(await startServer())) process.exit(1);
 }
 
+// ── Usage data ────────────────────────────────────────────────────────────────
+
+const readUsage = () => { try { return JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch { return {}; } };
+
+const LABELS = {
+  "5h": "5-hour window", "7d": "weekly", reason: "thinking", image_gen: "images",
+  deep_research: "deep research", file_upload: "file uploads", paste_text_to_file: "long pastes",
+  codex_primary: "codex", codex_secondary: "codex (2nd)",
+};
+
+const pctColor = p => p >= 90 ? c.red : p >= 70 ? c.yellow : c.green;
+
+// One-line quota hint for the answer footer
+function quotaHint(site) {
+  const l = readUsage()[site]?.limits || {};
+  const w = l["5h"] || l.five_hour;
+  if (w?.used_percent != null) return `${pctColor(w.used_percent)}${w.used_percent}%${c.reset}${c.dim} of 5h used`;
+  if (l.reason?.remaining != null) return `${l.reason.remaining} thinking left`;
+  return "";
+}
+
+function fmtIn(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (!(ms > 0)) return "";
+  const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+}
+
+function fmtAgo(iso) {
+  if (!iso) return "never";
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+
+function printUsage(data) {
+  for (const site of Object.keys(SITES)) {
+    const u = data[site] || {};
+    const tags = [u.plan && `${u.plan} plan`, u.status?.replace(/_/g, " "), `updated ${fmtAgo(u.updated_at)}`].filter(Boolean);
+    console.log(`\n  ${c.bold}${siteTag(site)}  ${c.dim}${tags.join(" · ")}${c.reset}`);
+    if (u.error) console.log(`    ${c.red}${I.err} ${u.error.split("\n")[0]}${c.reset}`);
+    // windows (% used) first, then per-feature counts
+    const limits = Object.entries(u.limits || {}).sort(([, a], [, b]) => (b.used_percent != null) - (a.used_percent != null));
+    if (!limits.length) console.log(`    ${c.dim}no data yet: ask it something, or run templlm usage --refresh${c.reset}`);
+    for (const [k, v] of limits) {
+      const label = (LABELS[k] || k.replace(/_/g, " ")).padEnd(15);
+      const reset = fmtIn(v.resets_at);
+      let amount;
+      if (v.used_percent != null) {
+        const pct  = Math.max(0, Math.min(100, v.used_percent));
+        const fill = Math.round(pct / 5);
+        amount = `${pctColor(pct)}${"━".repeat(fill)}${c.surface}${"─".repeat(20 - fill)}${c.reset} ${pctColor(pct)}${String(Math.round(pct)).padStart(3)}%${c.reset}`;
+      } else {
+        const n = v.remaining ?? "?";
+        amount = `${n === 0 ? c.red : c.text}${String(n).padStart(25)}${c.reset} ${c.dim}left${c.reset}`;
+      }
+      console.log(`    ${c.subtext}${label}${c.reset} ${amount}  ${c.dim}${reset && `${I.clock} ${reset}`}${c.reset}`);
+    }
+    if (u.model_limits) console.log(`    ${c.dim}model limits: ${JSON.stringify(u.model_limits)}${c.reset}`);
+  }
+  console.log();
+}
+
+async function usage(refresh) {
+  if (!refresh) return printUsage(readUsage());
+  await ensureBackend();
+  const spin = spinner("fetching account limits");
+  try { printUsage(await api("GET", "/usage?refresh=true")); } finally { spin.stop(); }
+}
+
 // ── Streaming response ────────────────────────────────────────────────────────
 
-// Prints the answer as it streams; resolves with the `done` event (chat_id, full_response)
+// Prints the answer as it streams; resolves with the `done` event (chat_id, full_response).
+// On a terminal: spinner, rendered markdown, footer. Piped: raw markdown only.
 async function streamResponse(site, prompt, extra) {
-  const res = await api("POST", `/${site}/ask/stream`, { prompt, ...extra }, { json: false });
-  let event = "";
-  let buf   = "";
+  const t0   = Date.now();
+  const spin = spinner(`${SITES[site].name} is thinking`, SITES[site].color);
+  const r    = TTY ? createRenderer() : { push: s => process.stdout.write(s), end() {} };
+  let res;
+  try {
+    res = await api("POST", `/${site}/ask/stream`, { prompt, ...extra }, { json: false });
+  } catch (e) { spin.stop(); throw e; }
 
-  return new Promise((resolve, reject) => {
+  let event = "", buf = "", started = false;
+
+  const done = await new Promise((resolve, reject) => {
     res.on("data", chunk => {
       buf += chunk.toString();
       const lines = buf.split("\n");
@@ -45,78 +136,46 @@ async function streamResponse(site, prompt, extra) {
         let data;
         try { data = JSON.parse(t.slice(5)); } catch { continue; }
 
-        if      (event === "message") process.stdout.write(data.delta ?? "");
-        else if (event === "done")    { process.stdout.write("\n"); resolve(data); }
-        else if (event === "error")   reject(new Error(data.error || "Server error"));
+        if (event === "message") {
+          if (!started) { spin.stop(); started = true; if (TTY) process.stdout.write("\n"); }
+          r.push(data.delta ?? "");
+        }
+        else if (event === "done")  resolve(data);
+        else if (event === "error") { spin.stop(); reject(new Error(data.error || "Server error")); }
       }
     });
-
     res.on("end", () => resolve({}));
-    res.on("error", reject);
+    res.on("error", e => { spin.stop(); reject(e); });
   });
-}
 
-// ── Usage ─────────────────────────────────────────────────────────────────────
-
-function fmtIn(iso) {
-  const ms = Date.parse(iso) - Date.now();
-  if (!(ms > 0)) return "";
-  const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
-  return "resets in " + (d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`);
-}
-
-function fmtAgo(iso) {
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  return !iso ? "never" : m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
-}
-
-function printUsage(data) {
-  for (const [site, name] of Object.entries(SITES)) {
-    const u = data[site] || {};
-    const tags = [u.plan && `plan: ${u.plan}`, u.status, `updated ${fmtAgo(u.updated_at)}`].filter(Boolean);
-    console.log(`\n${c.bold}${name}${c.reset}  ${c.dim}${tags.join(" · ")}${c.reset}`);
-    if (u.error) console.log(`  ${c.red}${u.error.split("\n")[0]}${c.reset}`);
-    const limits = Object.entries(u.limits || {});
-    if (!limits.length) console.log(`  ${c.dim}no data yet: send it a prompt, or run templlm usage --refresh${c.reset}`);
-    for (const [k, v] of limits) {
-      let amount;
-      if (v.used_percent != null) {
-        const pct  = Math.max(0, Math.min(100, v.used_percent));
-        const col  = pct >= 90 ? c.red : pct >= 70 ? c.yellow : c.green;
-        const fill = Math.round(pct / 10);
-        amount = `${col}${"█".repeat(fill)}${c.dim}${"░".repeat(10 - fill)}${c.reset} ${String(pct).padStart(5)}% used`;
-      } else {
-        amount = `${String(v.remaining ?? "?").padStart(16)} left`;
-      }
-      console.log(`  ${k.padEnd(20)} ${amount}  ${c.dim}${fmtIn(v.resets_at)}${c.reset}`);
-    }
-    if (u.model_limits) console.log(`  ${c.dim}model limits: ${JSON.stringify(u.model_limits)}${c.reset}`);
+  spin.stop();
+  r.end();
+  if (TTY) {
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    const bits = [siteTag(site) + c.dim, `${secs}s`, quotaHint(site)].filter(Boolean);
+    process.stdout.write(`\n  ${c.dim}${bits.join(` ${c.surface}·${c.reset}${c.dim} `)}${c.reset}\n`);
+  } else {
+    process.stdout.write("\n");
   }
-  console.log();
-}
-
-async function usage(refresh) {
-  if (!refresh) {
-    let data = {};
-    try { data = JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch {}
-    return printUsage(data);
-  }
-  await ensureBackend();
-  process.stderr.write(`${c.dim}Fetching account limits...${c.reset}\n`);
-  printUsage(await api("GET", "/usage?refresh=true"));
+  return done;
 }
 
 // ── Interactive REPL ──────────────────────────────────────────────────────────
 
-const REPL_HELP = `${c.dim}/gpt /claude switch site · /new fresh chat · /usage limits · /exit${c.reset}`;
+const REPL_CMDS = [["/gpt", "ChatGPT"], ["/claude", "Claude"], ["/new", "fresh chat"], ["/usage", "limits"], ["/exit", "leave"]];
+const replHelp  = () => REPL_CMDS.map(([k, v]) => `${c.mauve}${k}${c.reset} ${c.dim}${v}${c.reset}`).join(`${c.surface}  ·  ${c.reset}`);
 
 async function repl(startSite) {
   let site    = startSite;
   const chats = {};   // site → chat_id, so this session never continues another project's chat
 
-  console.log(`${c.bold}${c.cyan}templlm${c.reset} ${c.dim}— talking to ${SITES[site]}${c.reset}  ${REPL_HELP}\n`);
+  const rule = `${c.surface}${"─".repeat(Math.min(width() - 2, 60))}${c.reset}`;
+  console.log(`\n  ${c.bold}${c.mauve}templlm${c.reset}  ${c.dim}v${version} · talking to${c.reset} ${siteTag(site)}`);
+  console.log(`  ${replHelp()}`);
+  console.log(`  ${rule}\n`);
+
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const setPrompt = () => rl.setPrompt(`${c.green}${site} ›${c.reset} `);
+  const setPrompt = () => rl.setPrompt(`${SITES[site].color}${c.bold}${site} ${I.prompt}${c.reset} `);
   setPrompt();
   rl.prompt();
 
@@ -129,33 +188,28 @@ async function repl(startSite) {
     const cmd   = input.toLowerCase();
     if (!input) { rl.prompt(); return; }
     if (cmd === "/exit" || cmd === "exit" || cmd === "quit") { rl.close(); return; }
-    if (ALIAS[cmd.slice(1)] && cmd.startsWith("/")) {
+    if (cmd.startsWith("/") && ALIAS[cmd.slice(1)]) {
       site = ALIAS[cmd.slice(1)];
-      console.log(`${c.dim}→ ${SITES[site]}${chats[site] ? " (continuing your chat)" : ""}${c.reset}`);
+      console.log(`  ${c.dim}${I.prompt}${c.reset} ${siteTag(site)}${c.dim}${chats[site] ? "  continuing your chat" : ""}${c.reset}`);
       setPrompt(); rl.prompt(); return;
     }
-    if (cmd === "/new")   { chats[site] = null; console.log(`${c.dim}→ new ${SITES[site]} chat${c.reset}`); rl.prompt(); return; }
-    if (cmd === "/help")  { console.log(REPL_HELP); rl.prompt(); return; }
+    if (cmd === "/new")  { chats[site] = null; console.log(`  ${c.dim}${I.prompt} new ${SITES[site].name} chat${c.reset}`); rl.prompt(); return; }
+    if (cmd === "/help") { console.log(`  ${replHelp()}`); rl.prompt(); return; }
+    if (cmd === "/usage") { printUsage(readUsage()); rl.prompt(); return; }
+    if (/^\/\w+$/.test(cmd)) { console.log(`  ${c.yellow}${I.warn} unknown command ${input}${c.reset}  ${replHelp()}`); rl.prompt(); return; }
 
     try {
-      if (cmd === "/usage") {
-        let data = {};
-        try { data = JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch {}
-        printUsage(data);
-      } else {
-        process.stdout.write(`\n${c.cyan}`);
-        const done = await streamResponse(site, input, chats[site] ? { chat_id: chats[site] } : { new_chat: true });
-        if (done.chat_id) chats[site] = done.chat_id;
-        process.stdout.write(`${c.reset}\n`);
-      }
+      const done = await streamResponse(site, input, chats[site] ? { chat_id: chats[site] } : { new_chat: true });
+      if (done.chat_id) chats[site] = done.chat_id;
     } catch (err) {
-      console.error(`\n${c.red}Error: ${err.message}${c.reset}\n`);
+      fail(err.message);
     }
+    console.log();
     rl.prompt();
   }
 
   rl.on("close", () => queue.then(() => {
-    console.log(`\n${c.dim}Bye!${c.reset}`);
+    console.log(`\n  ${c.dim}bye ${I.prompt}${c.reset}\n`);
     process.exit(0);
   }));
 }
@@ -163,52 +217,66 @@ async function repl(startSite) {
 // ── Help ──────────────────────────────────────────────────────────────────────
 
 function showHelp() {
+  const row  = (cmd, desc) => `    ${c.text}${cmd.padEnd(24)}${c.reset}${c.dim}${desc}${c.reset}`;
+  const head = t => `\n  ${c.bold}${c.mauve}${t}${c.reset}`;
   console.log(`
-${c.bold}${c.cyan}templlm${c.reset} v${version} — ChatGPT and Claude in your terminal and on localhost
+  ${c.bold}${c.mauve}templlm${c.reset} ${c.dim}v${version}${c.reset}  ${c.subtext}ChatGPT and Claude in your terminal and on localhost${c.reset}
+${head("Ask")}
+${row('templlm "question"', "your default site, new chat")}
+${row('templlm -c "question"', "Claude")}
+${row('templlm -g "question"', "ChatGPT")}
+${row("templlm", "chat; inside it: /gpt /claude /new /usage /exit")}
+${head("Manage")}
+${row("templlm init", "setup: Chrome, logins, default site")}
+${row("templlm use <site>", "default site: chatgpt | claude")}
+${row("templlm usage", "account limits  (-r to fetch fresh)")}
+${row("templlm status", "is it running? start or stop it")}
+${row("templlm stop", "stop the server and templlm's Chrome")}
+${row("templlm logs", "follow the server log")}
+${head("Tips")}
+    ${c.dim}${I.bullet} piping keeps plain markdown:${c.reset}  ${c.text}templlm -c "…" > notes.md${c.reset}
+    ${c.dim}${I.bullet} prompt starting with "-"? use --:${c.reset}  ${c.text}templlm -- "-5°C in °F"${c.reset}
+    ${c.dim}${I.bullet} Nerd Font icons:${c.reset}  ${c.text}$env:TEMPLLM_ICONS="nerd"${c.reset}
 
-${c.bold}Prompts:${c.reset}
-  ${c.cyan}templlm "prompt"${c.reset}          ask your default site (new chat)
-  ${c.cyan}templlm -c "prompt"${c.reset}       ask Claude      ${c.dim}(--claude)${c.reset}
-  ${c.cyan}templlm -g "prompt"${c.reset}       ask ChatGPT     ${c.dim}(--gpt)${c.reset}
-  ${c.cyan}templlm${c.reset}                   interactive chat ${c.dim}(/gpt /claude /new /usage /exit)${c.reset}
-
-${c.bold}Setup & server:${c.reset}
-  ${c.cyan}templlm init${c.reset}              setup wizard: Chrome, logins, default site
-  ${c.cyan}templlm use <site>${c.reset}        set the default site (chatgpt | claude)
-  ${c.cyan}templlm usage${c.reset}             account limits for both sites ${c.dim}(-r / --refresh to fetch now)${c.reset}
-  ${c.cyan}templlm status${c.reset}            check the server, start or stop it
-  ${c.cyan}templlm stop${c.reset}              stop the server and templlm's Chrome
-  ${c.cyan}templlm logs${c.reset}              follow the server log
-
-  ${c.cyan}-v, --version${c.reset}  ${c.cyan}-h, --help${c.reset}
-
-${c.dim}Config, Chrome profile, log and usage live in ${ENV_PATH.replace(/[\\/]\.env$/, "")}
-API: http://127.0.0.1:${PORT}/docs  ·  /chatgpt/ask  /claude/ask  /usage${c.reset}
+  ${c.dim}config ${HOME}  ·  API http://127.0.0.1:${PORT}/docs${c.reset}
 `);
 }
 
 // ── Logs ──────────────────────────────────────────────────────────────────────
 
+const LEVEL = { INFO: c.blue, WARNING: c.yellow, ERROR: c.red, DEBUG: c.dim };
+
+// Colour one log line; drop Node's deprecation chatter from Playwright's driver
+function logLine(l) {
+  if (/DeprecationWarning|trace-deprecation/.test(l)) return null;
+  const m = l.match(/^(\d{4}-\d\d-\d\d )(\d\d:\d\d:\d\d),\d+ \[(\w+)\] (\w+) \S+ (.*)$/);
+  if (m) return `${c.dim}${m[2]}${c.reset} ${LEVEL[m[3]] || ""}${m[3].padEnd(7)}${c.reset} ${c.subtext}${m[4].padEnd(9)}${c.reset} ${m[3] === "INFO" ? c.text : LEVEL[m[3]]}${m[5]}${c.reset}`;
+  const u = l.match(/^(INFO|WARNING|ERROR):\s+(.*)$/);   // uvicorn
+  if (u) return `${c.dim}${"".padEnd(8)} ${u[1].padEnd(7)} uvicorn   ${u[2]}${c.reset}`;
+  return l && `${c.dim}${l}${c.reset}`;
+}
+
 function tailLogs() {
   if (!fs.existsSync(LOG_FILE)) {
-    console.log(`${c.dim}No log file found. Start the server first.${c.reset}`);
+    console.log(`${c.dim}No log yet. It starts with the server: ask something first.${c.reset}`);
     return;
   }
+  const show = text => text.split(/\r?\n/).map(logLine).filter(l => l != null).forEach(l => console.log(l));
 
-  process.stdout.write(fs.readFileSync(LOG_FILE, "utf8"));
-
+  show(fs.readFileSync(LOG_FILE, "utf8"));
   let size = fs.statSync(LOG_FILE).size;
-  console.log(`\n${c.dim}─── watching for new output (Ctrl+C to exit) ───${c.reset}`);
+  console.log(`\n${c.surface}── ${c.reset}${c.dim}watching ${LOG_FILE}  (Ctrl+C to exit)${c.reset}`);
 
   const watcher = fs.watch(LOG_FILE, () => {
     try {
       const newSize = fs.statSync(LOG_FILE).size;
+      if (newSize < size) size = 0;   // server restarted: the log was rewritten
       if (newSize <= size) return;
       const fd  = fs.openSync(LOG_FILE, "r");
       const buf = Buffer.alloc(newSize - size);
       fs.readSync(fd, buf, 0, buf.length, size);
       fs.closeSync(fd);
-      process.stdout.write(buf.toString());
+      show(buf.toString().replace(/\n$/, ""));
       size = newSize;
     } catch {}
   });
@@ -218,9 +286,13 @@ function tailLogs() {
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
+// Common spellings of help that parseArgs would read as bundled short flags
+const argv = process.argv.slice(2).map(a => /^(-help|-\?|\/\?|help)$/i.test(a) ? "--help" : a);
+
 let opt, words;
 try {
   ({ values: opt, positionals: words } = parseArgs({
+    args: argv,
     allowPositionals: true,
     options: {
       claude:  { type: "boolean", short: "c" },
@@ -232,7 +304,9 @@ try {
     },
   }));
 } catch (e) {
-  console.error(`${c.red}${e.message}${c.reset}\nA prompt that starts with "-" goes after --:  templlm -- "-1 explained"`);
+  const bad = (e.message.match(/'([^']+)'/) || [])[1] || "";
+  fail(`unknown option ${bad}`);
+  console.error(`  ${c.dim}${I.info} see templlm --help · a prompt that starts with "-" goes after --:  templlm -- "-5 explained"${c.reset}`);
   process.exit(2);
 }
 
@@ -241,12 +315,11 @@ if (opt.version) { console.log(`templlm v${version}`); process.exit(0); }
 
 migrate();
 const [cmd, ...rest] = words;
-const wantClaude = opt.claude, wantGpt = opt.gpt || opt.chatgpt;
-if (wantClaude && wantGpt) {
-  console.error(`${c.red}Pick one site: -c (Claude) or -g (ChatGPT).${c.reset}`);
+if (opt.claude && (opt.gpt || opt.chatgpt)) {
+  fail("pick one site: -c (Claude) or -g (ChatGPT)");
   process.exit(2);
 }
-const site = wantClaude ? "claude" : wantGpt ? "chatgpt" : ALIAS[readEnv().PROVIDER] || "chatgpt";
+const site = opt.claude ? "claude" : opt.gpt || opt.chatgpt ? "chatgpt" : ALIAS[readEnv().PROVIDER] || "chatgpt";
 
 const commands = {
   init:   () => require("../scripts/init.js"),
@@ -257,9 +330,9 @@ const commands = {
   usage:  () => usage(opt.refresh),
   use:    () => {
     const s = ALIAS[(rest[0] || "").toLowerCase()];
-    if (!s) { console.error(`Usage: templlm use chatgpt|claude`); process.exit(2); }
+    if (!s) { fail("usage: templlm use chatgpt|claude"); process.exit(2); }
     setEnv("PROVIDER", s);
-    console.log(`${c.green}✓${c.reset} Default site: ${SITES[s]}  ${c.dim}(CLI now; POST /ask after the next server start)${c.reset}`);
+    console.log(`${c.green}${I.ok}${c.reset} default site: ${siteTag(s)}  ${c.dim}(CLI now · POST /ask after the next server start)${c.reset}`);
   },
 };
 
@@ -267,9 +340,21 @@ const commands = {
   try {
     if (commands[cmd]) return await commands[cmd]();
 
+    // `templlm /gpt` etc. only mean something inside the chat; don't spend a message on them.
+    // Git Bash rewrites a leading "/" into a Windows path (C:/Program Files/Git/gpt), so match that too.
+    const slash = words.length === 1 && (cmd.match(/^\/(\w+)$/) || cmd.match(/^[A-Za-z]:[\\/].*[\\/](gpt|chatgpt|claude|new|usage|exit|help)$/i));
+    if (slash) {
+      const s = ALIAS[slash[1].toLowerCase()];
+      console.error(`${c.yellow}${I.warn} /${slash[1]} works inside the chat.${c.reset}`);
+      const direct = s ? `ask ${SITES[s].name} directly: templlm ${s === "claude" ? "-c" : "-g"} "question"  ·  `
+                   : slash[1].toLowerCase() === "usage" ? "run: templlm usage  ·  " : "";
+      console.error(`  ${c.dim}${I.info} ${direct}start the chat with: templlm${c.reset}`);
+      process.exit(2);
+    }
+
     if (!fs.existsSync(ENV_PATH)) {
-      console.log(`\n${c.bold}Welcome to templlm!${c.reset}`);
-      console.log(`Run ${c.cyan}templlm init${c.reset} first to set things up.\n`);
+      console.log(`\n  ${c.bold}${c.mauve}Welcome to templlm!${c.reset}`);
+      console.log(`  Run ${c.text}templlm init${c.reset} first to set things up.\n`);
       process.exit(0);
     }
     await ensureBackend();
@@ -277,7 +362,7 @@ const commands = {
     if (prompt) await streamResponse(site, prompt, { new_chat: true });
     else        await repl(site);
   } catch (err) {
-    console.error(`${c.red}Error: ${err.message}${c.reset}`);
+    fail(err.message);
     process.exit(1);
   }
 })();

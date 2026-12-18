@@ -274,6 +274,12 @@ templlm --version         print version
 templlm --help            all commands
 ```
 
+**Output.** In a terminal, answers are rendered: headings, `•` bullets, highlighted `inline code`, boxed code blocks, a "thinking" spinner, and a footer with time taken and your current quota. Colours are Catppuccin Mocha (truecolor where supported).
+
+- **Piped** (`templlm -c "…" > notes.md`), you get plain markdown with no colours, spinner or footer, so scripts stay clean.
+- `NO_COLOR=1` turns colours off and `FORCE_COLOR=1` forces them on.
+- `TEMPLLM_ICONS=nerd` uses Nerd Font icons, if your terminal font has them.
+
 ---
 
 ## connection modes

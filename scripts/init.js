@@ -7,7 +7,7 @@ const { detectChrome, ensureBrowser, openTab, isPortOpen, CDP_PORT } = require("
 const { ensureDeps, startServer, api, PORT } = require("./deps");
 const { killServer } = require("./status");
 const { HOME, migrate, profileDir, readEnv, setEnv } = require("./home");
-const { c, prompt, confirm } = require("./ui");
+const { c, I, prompt, confirm } = require("./ui");
 
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
 const SITES   = [
@@ -15,10 +15,10 @@ const SITES   = [
   { id: "claude",  name: "Claude",  login: "https://claude.ai/login" },
 ];
 
-const ok    = `${c.green}✓${c.reset}`;
-const warn  = `${c.yellow}!${c.reset}`;
-const err   = `${c.red}✗${c.reset}`;
-const arrow = `${c.cyan}›${c.reset}`;
+const ok    = `${c.green}${I.ok}${c.reset}`;
+const warn  = `${c.yellow}${I.warn}${c.reset}`;
+const err   = `${c.red}${I.err}${c.reset}`;
+const arrow = `${c.mauve}${I.prompt}${c.reset}`;
 
 async function choose(rl, question, options, def = 0) {
   console.log(`\n${c.bold}${question}${c.reset}`);
