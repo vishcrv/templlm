@@ -1,13 +1,15 @@
 """
 browser.py — Playwright automation for chat sites (ChatGPT, Claude).
 
-Mode A: connect over CDP to a running, logged-in Chrome (CDP_URL).
+One connection, one tab per site, so ChatGPT and Claude can answer in parallel.
+Mode A: connect over CDP to templlm's logged-in Chrome (CDP_URL).
 Mode B: launch Chromium and restore session.json. Never attempts a login.
 """
 
 import asyncio
 import logging
 import platform
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,6 +25,14 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeout,
 )
 
+from app.usage import (
+    UsageStore,
+    from_chatgpt_init,
+    from_chatgpt_wham,
+    from_claude_org,
+    from_claude_stream,
+)
+
 logger = logging.getLogger("browser")
 
 # ── Providers: URLs + selectors per site ─────────────────────────────────────
@@ -33,6 +43,7 @@ PROVIDERS = {
         "host":     "chatgpt.com",
         "url":      "https://chatgpt.com",
         "new":      "https://chatgpt.com/?model=auto",
+        "chat":     "https://chatgpt.com/c/{id}",
         "input":    "div.ProseMirror[contenteditable='true'][aria-label='Ask ChatGPT'], #prompt-textarea",
         "send":     "form button[aria-label='Send'], button[data-testid='send-button']",
         "stop":     "form button[aria-label='Stop'], button[aria-label='Stop streaming'], button[data-testid='stop-button']",
@@ -44,6 +55,7 @@ PROVIDERS = {
         "host":     "claude.ai",
         "url":      "https://claude.ai",
         "new":      "https://claude.ai/new",
+        "chat":     "https://claude.ai/chat/{id}",
         "input":    "[data-testid='chat-input']",
         "send":     "button[data-testid='chat-input-send']",
         "stop":     "button[data-testid='chat-input-stop']",
@@ -152,30 +164,42 @@ async def _block_heavy_resources(route: Route) -> None:
 
 # ── Main class ─────────────────────────────────────────────────────────────────
 
+CHAT_ID_RE = re.compile(r"/(?:c|chat)/([\w-]+)")
+
+
+class Site:
+    """One chat site: its own tab and lock, so different sites run in parallel."""
+
+    def __init__(self, key: str):
+        self.key  = key
+        self.p    = PROVIDERS[key]
+        self.page: Page | None = None
+        self.lock = asyncio.Lock()
+
+
 class ChatBrowser:
-    """Single persistent Playwright session; asyncio.Lock serialises requests."""
+    """One Playwright connection, one tab per site (opened on first use)."""
 
     def __init__(
         self,
-        session_file: str = "./session.json",
+        home: Path,
+        session_file: str,
         headless: bool = True,
         response_timeout: int = 120,
         cdp_url: str = "",
-        provider: str = "chatgpt",
     ):
-        if provider not in PROVIDERS:
-            raise ValueError(f"Unknown PROVIDER {provider!r}; use one of {', '.join(PROVIDERS)}")
-        self.p                = PROVIDERS[provider]
+        self.home             = home
         self.session_file     = Path(session_file)
         self.headless         = headless
         self.response_timeout = response_timeout
         self.cdp_url          = cdp_url
+        self.sites            = {k: Site(k) for k in PROVIDERS}
+        self.usage            = UsageStore(home / "usage.json")
 
         self._playwright: Playwright | None  = None
         self._browser: Browser | None        = None
         self._context: BrowserContext | None = None
-        self._page: Page | None              = None
-        self._lock = asyncio.Lock()
+        self._recover_lock = asyncio.Lock()
         self._mode = "pending"
 
     # ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -183,93 +207,23 @@ class ChatBrowser:
     async def start(self) -> None:
         self._playwright = await async_playwright().start()
 
-        if self.cdp_url:
-            if await _cdp_is_reachable(self.cdp_url):
-                try:
-                    await self._start_cdp()
-                    self._mode = "A-CDP"
-                    logger.info("Browser ready — mode A (CDP at %s)", self.cdp_url)
-                    return
-                except Exception as exc:
-                    logger.warning(
-                        "Mode A: Chrome reachable but connection failed (%s) "
-                        "— falling back to Mode B",
-                        exc,
-                    )
-                    await self._cleanup_browser()
-            else:
-                logger.info(
-                    "Mode A: Chrome not reachable at %s — skipping straight to Mode B",
-                    self.cdp_url,
-                )
+        if self.cdp_url and await _cdp_is_reachable(self.cdp_url):
+            try:
+                logger.info("MODE A — connecting via CDP at %s", self.cdp_url)
+                self._browser = await self._playwright.chromium.connect_over_cdp(self.cdp_url)
+                contexts      = self._browser.contexts
+                self._context = contexts[0] if contexts else await self._browser.new_context()
+                self._mode    = "A-CDP"
+                logger.info("Browser ready — mode A (CDP at %s)", self.cdp_url)
+                return
+            except Exception as exc:
+                logger.warning("Mode A: CDP connection failed (%s) — falling back to Mode B", exc)
+                await self._close_all()
+        elif self.cdp_url:
+            logger.info("Mode A: Chrome not reachable at %s — using Mode B", self.cdp_url)
 
-        self._mode = "B-Fallback"
-        await self._start_fallback()
-        logger.info(
-            "Browser ready — mode B (Chromium, headless=%s, platform=%s)",
-            self.headless,
-            platform.system(),
-        )
-
-    # ── Shared cleanup ─────────────────────────────────────────────────────────
-
-    async def _cleanup_browser(self) -> None:
-        """Close page + context + browser without touching _playwright."""
-        for obj, name in [(self._page, "page"), (self._context, "context"), (self._browser, "browser")]:
-            if obj is not None:
-                try:
-                    await obj.close()
-                except Exception as exc:
-                    logger.debug("cleanup %s: %s", name, exc)
-        self._context = None
-        self._browser = None
-        self._page    = None
-
-    # ── Mode A — CDP ───────────────────────────────────────────────────────────
-
-    async def _start_cdp(self) -> None:
-        logger.info("MODE A — connecting via CDP at %s", self.cdp_url)
-        self._browser = await self._playwright.chromium.connect_over_cdp(self.cdp_url)
-
-        contexts = self._browser.contexts
-        if contexts:
-            self._context = contexts[0]
-            logger.info("Reusing existing browser context")
-        else:
-            self._context = await self._browser.new_context()
-            logger.warning("No existing context — created fresh one; login may be required")
-
-        # Own tab, freshly loaded: never hijack the user's tabs or trust a stale one
-        self._page = await self._context.new_page()
-        await self._page.goto(self.p["url"], wait_until="domcontentloaded")
-        try:
-            await self._page.wait_for_load_state("networkidle", timeout=60_000)
-        except PlaywrightTimeout:
-            logger.warning("CDP networkidle timed out — continuing anyway")
-
-        if not await self._is_logged_in():
-            raise RuntimeError(
-                f"CDP-connected Chrome is NOT logged in to {self.p['name']}.\n"
-                f"Open that Chrome window, navigate to {self.p['host']}, log in manually, "
-                "then restart this server."
-            )
-
-        logger.info("CDP connection confirmed — %s session active", self.p["name"])
-
-    # ── Mode B — Fallback ──────────────────────────────────────────────────────
-
-    async def _start_fallback(self) -> None:
-        logger.info(
-            "MODE B — launching Chromium (headless=%s, platform=%s)",
-            self.headless,
-            platform.system(),
-        )
-
-        self._browser = await self._playwright.chromium.launch(
-            headless=self.headless,
-            args=_chromium_args(),
-        )
-
+        logger.info("MODE B — launching Chromium (headless=%s, platform=%s)", self.headless, platform.system())
+        self._browser = await self._playwright.chromium.launch(headless=self.headless, args=_chromium_args())
         context_kwargs: dict = dict(
             user_agent=(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -280,103 +234,193 @@ class ChatBrowser:
             locale="en-US",
             timezone_id="America/New_York",
         )
-
         if self.session_file.exists():
             logger.info("Restoring session from %s", self.session_file)
             context_kwargs["storage_state"] = str(self.session_file)
         else:
-            logger.info("No session.json found — proceeding without stored cookies")
-
+            logger.info("No %s — proceeding without stored cookies", self.session_file)
         self._context = await self._browser.new_context(**context_kwargs)
         await self._context.route("**/*", _block_heavy_resources)
-
-        self._page = await self._context.new_page()
-        await self._page.add_init_script(
+        await self._context.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
         )
+        self._mode = "B-Fallback"
+        logger.info("Browser ready — mode B")
 
-        await self._page.goto(self.p["url"], wait_until="domcontentloaded")
-        try:
-            await self._page.wait_for_load_state("networkidle", timeout=60_000)
-        except PlaywrightTimeout:
-            logger.warning("Fallback networkidle timed out — continuing anyway")
-
-        if not await self._is_logged_in():
-            screenshot = "./session-required.png"
-            await self._page.screenshot(path=screenshot, full_page=True)
-            raise RuntimeError(
-                f"{self.p['name']} is not authenticated in fallback mode.\n"
-                "Options:\n"
-                f"  1. Set CDP_URL in .env and log in to {self.p['name']} in that Chrome window (Mode A).\n"
-                "  2. Place a valid session.json next to this project (Mode B with cookies).\n"
-                f"Screenshot saved → {screenshot}"
-            )
-
-        logger.info("Fallback mode — %s session verified", self.p["name"])
-
-    # ── Teardown ───────────────────────────────────────────────────────────────
+    async def _close_all(self) -> None:
+        """Close our tabs, context and browser connection, keep _playwright."""
+        objs = [s.page for s in self.sites.values()] + [self._context, self._browser]
+        for obj in objs:
+            if obj is not None:
+                try:
+                    await obj.close()
+                except Exception as exc:
+                    logger.debug("cleanup: %s", exc)
+        for s in self.sites.values():
+            s.page = None
+        self._context = None
+        self._browser = None
 
     async def stop(self) -> None:
         try:
-            await self._cleanup_browser()
+            await self._close_all()
         finally:
             if self._playwright:
                 await self._playwright.stop()
             logger.info("Browser closed cleanly (mode %s)", self._mode)
 
-    # ── Session check ──────────────────────────────────────────────────────────
+    # ── Health & recovery ──────────────────────────────────────────────────────
 
-    async def _is_logged_in(self) -> bool:
+    def is_connected(self) -> bool:
+        return self._browser is not None and self._browser.is_connected()
+
+    async def _ensure_connected(self) -> None:
+        async with self._recover_lock:
+            if self.is_connected():
+                return
+            logger.warning("Browser connection lost — reconnecting (was mode %s)", self._mode)
+            await self.stop()
+            await self.start()
+
+    # ── Tabs ───────────────────────────────────────────────────────────────────
+
+    async def _page_for(self, site: Site) -> Page:
+        """The site's own tab; opened (and login-checked) on first use or after it closed."""
+        await self._ensure_connected()
+        if site.page and not site.page.is_closed():
+            return site.page
+
+        p    = site.p
+        page = await self._context.new_page()
+        self._watch_usage(site, page)
         try:
-            await self._page.wait_for_selector(
-                self.p["input"], state="visible", timeout=6_000
-            )
-            return True
+            await page.goto(p["url"], wait_until="domcontentloaded")
+            try:
+                await page.wait_for_load_state("networkidle", timeout=30_000)
+            except PlaywrightTimeout:
+                logger.debug("%s networkidle timed out — continuing", p["name"])
+            await page.wait_for_selector(p["input"], state="visible", timeout=15_000)
         except PlaywrightTimeout:
-            return False
+            # Cloudflare bot check: only the user can pass it, so leave the tab up for them
+            challenged = (any("challenges.cloudflare.com" in f.url for f in page.frames)
+                          or "just a moment" in (await page.title()).lower())
+            if challenged and self._mode == "A-CDP":
+                await page.bring_to_front()
+                raise RuntimeError(
+                    f"{p['name']} is showing a Cloudflare 'verify you are human' check. "
+                    "Complete it in templlm's Chrome window, then try again.")
+            shot = self.home / f"{site.key}-login-required.png"
+            try:
+                await page.screenshot(path=str(shot), full_page=True)
+            finally:
+                await page.close()
+            hint = (f"log in to {p['host']} in templlm's Chrome window (run `templlm init`)"
+                    if self._mode == "A-CDP" else f"put a valid session file at {self.session_file}")
+            raise RuntimeError(f"{p['name']} is not logged in — {hint}. Screenshot: {shot}")
 
-    # ── Browser health & recovery ────────────────────────────────────────────
+        site.page = page
+        logger.info("%s tab ready", p["name"])
+        return page
 
-    async def _is_browser_alive(self) -> bool:
-        """Return False if page/context/browser has been closed or crashed."""
+    async def login_status(self) -> dict:
+        """Open every site's tab and report which ones are logged in."""
+        out = {}
+        for key, site in self.sites.items():
+            try:
+                await self._page_for(site)
+                out[key] = {"logged_in": True}
+            except Exception as exc:
+                out[key] = {"logged_in": False, "error": str(exc)}
+        return out
+
+    # ── Usage capture ──────────────────────────────────────────────────────────
+
+    def _watch_usage(self, site: Site, page: Page) -> None:
+        """Record quota data from the site's own API responses on this tab."""
+        async def on_response(r) -> None:
+            url = r.url.split("?")[0]
+            try:
+                if site.key == "chatgpt" and url.endswith("/backend-api/conversation/init"):
+                    self.usage.update("chatgpt", from_chatgpt_init(await r.json()))
+                elif site.key == "chatgpt" and url.endswith("/backend-api/wham/usage"):
+                    self.usage.update("chatgpt", from_chatgpt_wham(await r.json()))
+                elif site.key == "claude" and url.endswith("/completion"):
+                    self.usage.update("claude", from_claude_stream(await r.text()))
+                elif site.key == "claude" and url.endswith("/usage") and "/api/organizations/" in url:
+                    self.usage.update("claude", from_claude_org(await r.json()))
+            except Exception as exc:
+                logger.debug("usage capture (%s): %s", url, exc)
+
+        page.on("response", on_response)
+
+    async def refresh_usage(self, key: str) -> dict:
+        """Fetch fresh quota in a throwaway tab, so a running chat is never disturbed."""
+        await self._ensure_connected()
+        site = self.sites[key]
+        page = await self._context.new_page()
+        self._watch_usage(site, page)
         try:
-            if self._page is None or self._page.is_closed():
-                return False
-            await self._page.evaluate("() => true")
-            return True
-        except Exception:
-            return False
-
-    async def _recover(self) -> None:
-        """Full teardown + restart when the browser is dead."""
-        logger.warning("Browser/page is dead — recovering (was mode %s)", self._mode)
-        await self.stop()
-        await self.start()
-        logger.info("Recovery complete (mode=%s)", self._mode)
+            await page.goto(site.p["url"], wait_until="domcontentloaded")
+            if key == "claude":
+                part = await page.evaluate("""async () => {
+                  const orgs = await (await fetch('/api/organizations')).json();
+                  return await (await fetch(`/api/organizations/${orgs[0].uuid}/usage`)).json();
+                }""")
+                self.usage.update("claude", from_claude_org(part))
+            else:
+                # chatgpt.com calls conversation/init and wham/usage on load
+                try:
+                    await page.wait_for_load_state("networkidle", timeout=20_000)
+                except PlaywrightTimeout:
+                    pass
+        finally:
+            await page.close()
+        return self.usage.get(key)
 
     # ── Prompt & streaming ─────────────────────────────────────────────────────
 
-    async def ask_stream(self, prompt: str, new_chat: bool = False) -> AsyncGenerator[str, None]:
-        async with self._lock:
-            if not await self._is_browser_alive():
-                await self._recover()
-            try:
-                async for chunk in self._do_ask_stream(prompt, new_chat):
-                    yield chunk
-            except Exception as exc:
-                err = str(exc).lower()
-                if "has been closed" in err or "target closed" in err:
-                    logger.warning("Browser died mid-stream — recovering and retrying")
-                    await self._recover()
-                    async for chunk in self._do_ask_stream(prompt, new_chat):
+    async def ask_stream(
+        self, key: str, prompt: str, new_chat: bool = False,
+        chat_id: str | None = None, info: dict | None = None,
+    ) -> AsyncGenerator[str, None]:
+        """Stream the answer. `info` receives the chat_id the answer landed in."""
+        site = self.sites[key]
+        async with site.lock:
+            for attempt in (1, 2):
+                sent_any = False
+                try:
+                    page = await self._page_for(site)
+                    async for chunk in self._do_ask_stream(site, page, prompt, new_chat, chat_id):
+                        sent_any = True
                         yield chunk
-                else:
+                    break
+                except Exception as exc:
+                    err = str(exc).lower()
+                    # Retry only before any text went out, or the client gets it twice
+                    if attempt == 1 and not sent_any and ("has been closed" in err or "target closed" in err):
+                        logger.warning("%s tab died — reopening and retrying", site.p["name"])
+                        site.page = None
+                        continue
                     raise
+            if info is not None and site.page:
+                m = CHAT_ID_RE.search(site.page.url)
+                info["chat_id"] = m.group(1) if m else None
 
-    async def _do_ask_stream(self, prompt: str, new_chat: bool = False) -> AsyncGenerator[str, None]:
-        page, p = self._page, self.p
+    async def _do_ask_stream(
+        self, site: Site, page: Page, prompt: str, new_chat: bool, chat_id: str | None,
+    ) -> AsyncGenerator[str, None]:
+        p = site.p
+        current = CHAT_ID_RE.search(page.url)
 
-        if new_chat or p["host"] not in page.url.lower():
+        if chat_id and not (current and current.group(1) == chat_id):
+            await page.goto(p["chat"].format(id=chat_id), wait_until="domcontentloaded")
+            await page.wait_for_selector(p["input"], state="visible", timeout=30_000)
+            # An existing chat already has answers: wait for them, or prior_count is wrong
+            try:
+                await page.locator(p["response"]).first.wait_for(state="attached", timeout=15_000)
+            except PlaywrightTimeout:
+                raise RuntimeError(f"{p['name']} chat {chat_id} not found or has no answers")
+        elif new_chat or p["host"] not in page.url.lower():
             await page.goto(p["new"], wait_until="domcontentloaded")
             await page.wait_for_selector(p["input"], state="visible", timeout=30_000)
             try:
@@ -384,7 +428,6 @@ class ChatBrowser:
             except PlaywrightTimeout:
                 logger.debug("networkidle timed out on prompt page — continuing")
         else:
-            # Ensure chat input is visible even if we didn't explicitly navigate
             await page.wait_for_selector(p["input"], state="visible", timeout=10_000)
 
         prior_count = await page.locator(p["response"]).count()
@@ -398,7 +441,7 @@ class ChatBrowser:
             logger.debug("Send button not clickable — using Enter key")
             await chat_input.press("Enter")
 
-        logger.info("Prompt submitted (%d chars)", len(prompt))
+        logger.info("%s: prompt submitted (%d chars)", p["name"], len(prompt))
 
         await page.locator(p["response"]).nth(prior_count).wait_for(
             state="attached", timeout=15_000
@@ -417,7 +460,7 @@ class ChatBrowser:
                     continue
 
                 text = await blocks.nth(count - 1).evaluate(TO_MARKDOWN_JS)
-                done = bool(text) and await self._is_generation_done(page)
+                done = bool(text) and await self._is_generation_done(site, page)
 
                 # The last block may still re-render (markdown → list/code, open
                 # code fences), so only finished blocks go out until the end.
@@ -431,30 +474,32 @@ class ChatBrowser:
                     if sent != text:
                         logger.warning("Streamed text diverged from the final answer; resending it")
                         yield "\n\n[re-rendered answer]\n" + text
-                    logger.info("Response complete (%d chars)", len(text))
+                    logger.info("%s: response complete (%d chars)", p["name"], len(text))
                     return
 
                 await asyncio.sleep(0.2)
 
         except PlaywrightTimeout as exc:
             logger.error("Timeout in stream loop: %s", exc)
-            screenshot = "./stream-timeout.png"
-            await page.screenshot(path=screenshot, full_page=True)
-            yield f"\n\n[Error: Playwright timed out — screenshot saved to {screenshot}]"
+            shot = self.home / "stream-timeout.png"
+            await page.screenshot(path=str(shot), full_page=True)
+            yield f"\n\n[Error: Playwright timed out — screenshot saved to {shot}]"
             return
 
         except Exception as exc:
+            if "has been closed" in str(exc).lower() or "target closed" in str(exc).lower():
+                raise
             logger.exception("Unexpected error in stream loop: %s", exc)
             yield f"\n\n[Error: {exc}]"
             return
 
         logger.warning("Hard deadline (%ds) reached; returning partial response", self.response_timeout)
-        yield "\n\n[Response timed out — increase RESPONSE_TIMEOUT in .env if needed]"
+        yield "\n\n[Response timed out — increase RESPONSE_TIMEOUT in ~/.templlm/.env if needed]"
 
-    async def _is_generation_done(self, page: Page) -> bool:
+    async def _is_generation_done(self, site: Site, page: Page) -> bool:
         try:
-            if await page.locator(self.p["stop"]).first.is_visible():
+            if await page.locator(site.p["stop"]).first.is_visible():
                 return False
-            return await page.locator(self.p["pending"]).count() == 0
+            return await page.locator(site.p["pending"]).count() == 0
         except Exception:
             return False

@@ -1,22 +1,18 @@
 #!/usr/bin/env node
 "use strict";
 
-const { execSync } = require("child_process");
 const readline = require("readline");
-const path     = require("path");
-const fs       = require("fs");
 const { detectPython } = require("./python");
-const { detectChrome, ensureBrowser, isPortOpen, CDP_PORT, CDP_PROFILE } = require("./browser");
-const { PORT } = require("./deps");
+const { detectChrome, ensureBrowser, openTab, isPortOpen, CDP_PORT } = require("./browser");
+const { ensureDeps, startServer, api, PORT } = require("./deps");
 const { killServer } = require("./status");
+const { HOME, migrate, profileDir, readEnv, setEnv } = require("./home");
 const { c, prompt, confirm } = require("./ui");
 
-const ROOT     = path.join(__dirname, "..");
-const ENV_PATH = path.join(ROOT, ".env");
-const CDP_URL  = `http://127.0.0.1:${CDP_PORT}`;
-const SITES    = [
-  { id: "chatgpt", name: "ChatGPT", host: "chatgpt.com" },
-  { id: "claude",  name: "Claude",  host: "claude.ai" },
+const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
+const SITES   = [
+  { id: "chatgpt", name: "ChatGPT", login: "https://chatgpt.com/" },
+  { id: "claude",  name: "Claude",  login: "https://claude.ai/login" },
 ];
 
 const ok    = `${c.green}✓${c.reset}`;
@@ -24,116 +20,106 @@ const warn  = `${c.yellow}!${c.reset}`;
 const err   = `${c.red}✗${c.reset}`;
 const arrow = `${c.cyan}›${c.reset}`;
 
-// ── Readline helper ───────────────────────────────────────────────────────────
-async function choose(rl, question, options) {
+async function choose(rl, question, options, def = 0) {
   console.log(`\n${c.bold}${question}${c.reset}`);
   options.forEach((o, i) => console.log(`  ${c.cyan}${i + 1}${c.reset}  ${o}`));
   while (true) {
-    const ans = (await prompt(rl, `\n${arrow} `)).trim();
-    const n   = parseInt(ans, 10);
+    const ans = (await prompt(rl, `\n${arrow} ${c.dim}[${def + 1}]${c.reset} `)).trim();
+    if (!ans) return def;
+    const n = parseInt(ans, 10);
     if (n >= 1 && n <= options.length) return n - 1;
     console.log(`${warn}  Enter a number between 1 and ${options.length}`);
   }
 }
 
-// Set KEY=value in .env, replacing an existing line or appending one
-function setEnv(key, value) {
-  let env = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, "utf8") : "";
-  const line = `${key}=${value}`;
-  const re   = new RegExp(`^${key}=.*$`, "m");
-  env = re.test(env) ? env.replace(re, line) : `${env}${env && !env.endsWith("\n") ? "\n" : ""}${line}\n`;
-  fs.writeFileSync(ENV_PATH, env);
-}
+const step = (n, text) => console.log(`\n${c.bold}${n}. ${text}${c.reset}`);
 
-// ── Main wizard ───────────────────────────────────────────────────────────────
 async function run() {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   rl.on("close", () => process.exit(0));
+  migrate();
 
-  console.log(`\n${c.bold}${c.cyan}┌────────────────────────────────────────┐${c.reset}`);
-  console.log(`${c.bold}${c.cyan}│          templlm  ·  setup wizard       │${c.reset}`);
-  console.log(`${c.bold}${c.cyan}└────────────────────────────────────────┘${c.reset}\n`);
+  console.log(`\n${c.bold}${c.cyan}templlm setup${c.reset}  ${c.dim}config: ${HOME}${c.reset}`);
 
-  // ── Python ──
+  // ── 1. Python + packages (installed now so the first prompt is fast) ──
+  step(1, "Python");
   const py = detectPython();
-  if (py) {
-    console.log(`${c.dim}Python:${c.reset}       ${ok} ${py.version}  ${c.dim}(${py.bin})${c.reset}`);
-    try {
-      execSync(`${py.bin} -m pip --version`, { stdio: "ignore" });
-    } catch {
-      console.log(`${c.yellow}Installing pip...${c.reset}`);
-      execSync(`${py.bin} -m ensurepip --upgrade`, { stdio: "inherit" });
-    }
-  } else {
-    console.log(`${c.dim}Python:${c.reset}       ${err} not found`);
-    console.log(`\n${c.yellow}Install Python 3.8+ first:${c.reset} https://python.org/downloads`);
-    console.log(`\nThen re-run: ${c.cyan}templlm init${c.reset}`);
+  if (!py) {
+    console.log(`${err}  Python 3.8+ not found. Install it: https://python.org/downloads`);
+    console.log(`   Then re-run: ${c.cyan}templlm init${c.reset}`);
     rl.close(); return;
   }
+  console.log(`${ok}  Python ${py.version} ${c.dim}(${py.bin})${c.reset}`);
+  if (!ensureDeps(py.bin)) { rl.close(); return; }
+  console.log(`${ok}  Python packages + Playwright Chromium installed`);
 
-  // ── Chat site ──
-  const site = SITES[await choose(rl, "Which chat site?",
-    SITES.map(s => `${c.bold}${s.name}${c.reset}  ${c.dim}${s.host}${c.reset}`))];
-  setEnv("PROVIDER", site.id);
-  console.log(`\n${ok}  .env updated — PROVIDER=${site.id}`);
-
-  // ── Connection mode ──
-  const modeIdx = await choose(rl,
-    "Which connection mode?",
-    [
-      `${c.bold}Mode A — CDP${c.reset}  ${c.dim}(recommended)${c.reset}  Connect to your own Chrome with an active session`,
-      `${c.bold}Mode B — Headless${c.reset}               Playwright launches Chromium in the background`,
-    ]
-  );
+  // ── 2. Browser + logins ──
+  step(2, "Browser");
+  const modeIdx = await choose(rl, "How should templlm reach the chat sites?", [
+    `${c.bold}Your Chrome${c.reset} ${c.dim}(recommended)${c.reset}  templlm's own Chrome window, you log in once`,
+    `${c.bold}Headless${c.reset}                    Playwright Chromium with a saved session.json`,
+  ]);
 
   if (modeIdx === 0) {
-    // ── Mode A ──
     const chrome = detectChrome();
-    if (chrome) {
-      console.log(`\n${ok}  Chrome found: ${c.dim}${chrome}${c.reset}`);
-    } else {
-      console.log(`\n${warn}  Chrome not found.`);
-      console.log(`${c.yellow}Install it:${c.reset} https://google.com/chrome`);
-
-      const cont = await confirm(rl, "\nContinue anyway?", false);
-      if (!cont) { rl.close(); return; }
+    if (!chrome) {
+      console.log(`${err}  Chrome not found. Install it: https://google.com/chrome`);
+      rl.close(); return;
     }
-
-    console.log(`\n${c.bold}Step 1 — Opening Chrome with remote debugging...${c.reset}`);
-    if (await ensureBrowser()) {
-      console.log(`${ok}  Chrome launched with CDP on port ${CDP_PORT}`);
-      console.log(`\n${c.dim}A Chrome window should have opened.${c.reset}`);
-    } else {
-      console.log(`${warn}  Could not auto-launch Chrome. Start it yourself with:\n`);
-      console.log(`  ${c.cyan}<chrome> --remote-debugging-port=${CDP_PORT} --user-data-dir="${CDP_PROFILE}"${c.reset}`);
+    if (!(await ensureBrowser())) {
+      console.log(`${err}  Could not start Chrome. Start it yourself, then re-run init:`);
+      console.log(`   ${c.cyan}"${chrome}" --remote-debugging-port=${CDP_PORT} --user-data-dir="${profileDir()}"${c.reset}`);
+      rl.close(); return;
     }
-    console.log(`\n${c.dim}Log in to ${site.name} (${site.host}) in that window, then come back here.${c.reset}`);
-
-    await confirm(rl, "\nDone logging in?");
-
     setEnv("CDP_URL", CDP_URL);
-    console.log(`\n${ok}  .env updated — CDP_URL=${CDP_URL}`);
-
+    for (const s of SITES) await openTab(s.login);
+    console.log(`${ok}  Chrome is open with ChatGPT and Claude tabs ${c.dim}(profile: ${profileDir()})${c.reset}`);
+    console.log(`\n   Log in to ${c.bold}one or both${c.reset} in that window. Logins are kept for next time.`);
+    await confirm(rl, "\nDone logging in?");
   } else {
-    // ── Mode B ──
-    console.log(`\n${ok}  Mode B selected — no Chrome needed.`);
-    console.log(`${c.dim}Playwright will manage its own Chromium browser.${c.reset}`);
-
     setEnv("CDP_URL", "");
-    console.log(`${ok}  .env updated — CDP_URL cleared`);
-
-    console.log(`${c.dim}Mode B never logs in: it needs a valid session.json (SESSION_FILE) for ${site.host}.${c.reset}`);
+    console.log(`${ok}  Headless mode. templlm never logs in by itself: it needs a`);
+    console.log(`   Playwright storage-state file at ${c.cyan}${readEnv().SESSION_FILE || HOME + "/session.json"}${c.reset}`);
   }
 
-  // A running server keeps its old PROVIDER/CDP_URL; the next prompt restarts it
-  if (await isPortOpen(PORT)) killServer();
+  // ── 3. Check logins with a fresh server (it reads .env at start) ──
+  step(3, "Checking logins");
+  if (await isPortOpen(PORT)) {
+    killServer();
+    for (let i = 0; i < 20 && await isPortOpen(PORT); i++) await new Promise(r => setTimeout(r, 250));
+  }
+  if (!(await startServer())) { rl.close(); return; }
+  let ready;
+  while (true) {
+    const health = await api("GET", "/health?check_login=true");
+    ready = SITES.filter(s => health.sites?.[s.id]?.logged_in);
+    for (const s of SITES) {
+      const why = (health.sites?.[s.id]?.error || "").split(/ — |\. /)[0];
+      console.log(ready.includes(s) ? `${ok}  ${s.name} logged in` : `${err}  ${why || `${s.name} not logged in`}`);
+    }
+    if (ready.length === SITES.length || !(await confirm(rl, "\nFix that in the Chrome window and check again?", true))) break;
+  }
 
-  console.log(`\n${c.green}${c.bold}✓ Setup complete!${c.reset}`);
-  console.log(`\n${c.bold}Try it:${c.reset}`);
-  console.log(`  ${c.cyan}templlm "hello"${c.reset}       one-shot prompt`);
-  console.log(`  ${c.cyan}templlm${c.reset}               interactive chat\n`);
-  console.log(`${c.dim}The server starts automatically — no extra steps needed.${c.reset}\n`);
+  // ── 4. Default site ──
+  step(4, "Default site");
+  if (!ready.length) {
+    console.log(`${warn}  No site is logged in yet. Log in, then run ${c.cyan}templlm init${c.reset} again.`);
+    rl.close(); return;
+  }
+  const current = readEnv().PROVIDER;
+  const pick    = ready.length === 1 ? ready[0] : ready[await choose(rl,
+    "Which site should plain `templlm \"...\"` and POST /ask use?",
+    ready.map(s => s.name), Math.max(0, ready.findIndex(s => s.id === current)))];
+  setEnv("PROVIDER", pick.id);
+  console.log(`${ok}  Default: ${pick.name}  ${c.dim}(change any time: templlm use chatgpt|claude)${c.reset}`);
 
+  console.log(`\n${c.green}${c.bold}✓ Setup complete${c.reset}\n`);
+  console.log(`  ${c.cyan}templlm "hello"${c.reset}        ask ${pick.name}`);
+  if (ready.length > 1) {
+    console.log(`  ${c.cyan}templlm -c "hello"${c.reset}     ask Claude   ${c.dim}(-g for ChatGPT)${c.reset}`);
+  }
+  console.log(`  ${c.cyan}templlm${c.reset}                chat  ${c.dim}(/claude, /gpt to switch)${c.reset}`);
+  console.log(`  ${c.cyan}templlm usage${c.reset}          account limits\n`);
   rl.close();
 }
 

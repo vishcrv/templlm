@@ -1,5 +1,10 @@
 """
 routes/ask.py — All API endpoints
+
+/ask, /ask/stream              default site (body.provider or PROVIDER)
+/{site}/ask, /{site}/ask/stream  that site; sites run in parallel
+/usage, /{site}/usage          account quota read from the sites themselves
+/health                        connection status; ?check_login=true opens each site
 """
 
 import json
@@ -9,96 +14,121 @@ import os
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from app.models import AskRequest, AskResponse
+from app.config import HEADLESS, PROVIDER, SESSION_FILE
+from app.models import AskRequest, AskResponse, Provider
 
 logger = logging.getLogger("routes.ask")
 
 router = APIRouter()
 
 
+def _site(body: AskRequest, path_site: Provider | None = None) -> str:
+    return (path_site or body.provider or Provider(PROVIDER)).value
+
+
 # ── SSE helpers ────────────────────────────────────────────────────────────────
 
-def sse_event(data: str, event: str = "message") -> str:
-    """Format a single SSE event (data is JSON, so it has no raw newlines)."""
-    return f"event: {event}\ndata: {data}\n\n"
+def sse_event(data: dict, event: str = "message") -> str:
+    """Format a single SSE event (JSON data has no raw newlines)."""
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-async def _stream_sse(gpt_browser, prompt: str, new_chat: bool = False):
-    """
-    Async generator yielding SSE-formatted events.
-    Events: start → message (chunks) → done | error
-    """
+async def _stream_sse(browser, site: str, body: AskRequest):
+    """Events: start → message (chunks) → done | error"""
     try:
-        yield sse_event(json.dumps({"status": "started"}), event="start")
+        yield sse_event({"status": "started", "provider": site}, event="start")
 
+        info: dict = {}
         full_response: list[str] = []
-        async for chunk in gpt_browser.ask_stream(prompt, new_chat=new_chat):
+        async for chunk in browser.ask_stream(site, body.prompt, body.new_chat, body.chat_id, info):
             full_response.append(chunk)
-            yield sse_event(json.dumps({"delta": chunk}), event="message")
+            yield sse_event({"delta": chunk})
 
         yield sse_event(
-            json.dumps({"full_response": "".join(full_response)}),
+            {"full_response": "".join(full_response), "provider": site, "chat_id": info.get("chat_id")},
             event="done",
         )
 
     except Exception as exc:
         logger.exception("Error during streaming: %s", exc)
-        yield sse_event(json.dumps({"error": str(exc)}), event="error")
+        yield sse_event({"error": str(exc)}, event="error")
+
+
+async def _ask(request: Request, body: AskRequest, site: str) -> AskResponse:
+    try:
+        info: dict = {}
+        chunks = [c async for c in request.app.state.browser.ask_stream(
+            site, body.prompt, body.new_chat, body.chat_id, info)]
+        return AskResponse(status="ok", provider=site, chat_id=info.get("chat_id"), response="".join(chunks))
+    except Exception as exc:
+        logger.exception("Error in /ask (%s): %s", site, exc)
+        return AskResponse(status="error", provider=site, error=str(exc))
+
+
+def _stream(request: Request, body: AskRequest, site: str) -> StreamingResponse:
+    return StreamingResponse(
+        _stream_sse(request.app.state.browser, site, body),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
-@router.post(
-    "/ask",
-    response_model=AskResponse,
-    summary="Send a prompt and receive a JSON response",
-)
+@router.post("/ask", response_model=AskResponse, summary="Prompt the default site, JSON answer")
 async def ask(body: AskRequest, request: Request):
-    """
-    Collects the full streamed response and returns it as a single JSON object.
-    Ideal for Postman, curl, and any HTTP client that doesn't support SSE.
-    """
-    gpt_browser = request.app.state.browser
-
-    try:
-        chunks: list[str] = []
-        async for chunk in gpt_browser.ask_stream(body.prompt, new_chat=body.new_chat):
-            chunks.append(chunk)
-
-        return AskResponse(status="ok", response="".join(chunks))
-
-    except Exception as exc:
-        logger.exception("Error in /ask: %s", exc)
-        return AskResponse(status="error", error=str(exc))
+    return await _ask(request, body, _site(body))
 
 
-@router.post(
-    "/ask/stream",
-    summary="Send a prompt and stream the response via SSE",
-    response_description="Server-Sent Events stream",
-)
+@router.post("/ask/stream", summary="Prompt the default site, SSE stream")
 async def ask_stream(body: AskRequest, request: Request):
-    """SSE streaming endpoint — use this from frontends that consume EventSource."""
-    return StreamingResponse(
-        _stream_sse(request.app.state.browser, body.prompt, new_chat=body.new_chat),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    return _stream(request, body, _site(body))
+
+
+@router.post("/{site}/ask", response_model=AskResponse, summary="Prompt one site, JSON answer")
+async def site_ask(site: Provider, body: AskRequest, request: Request):
+    return await _ask(request, body, _site(body, site))
+
+
+@router.post("/{site}/ask/stream", summary="Prompt one site, SSE stream")
+async def site_ask_stream(site: Provider, body: AskRequest, request: Request):
+    return _stream(request, body, _site(body, site))
+
+
+@router.get("/usage", summary="Account quota for both sites")
+async def usage(request: Request, refresh: bool = False):
+    browser = request.app.state.browser
+    out = {}
+    for site in Provider:
+        try:
+            out[site.value] = await browser.refresh_usage(site.value) if refresh else browser.usage.get(site.value)
+        except Exception as exc:
+            out[site.value] = {**browser.usage.get(site.value), "error": str(exc)}
+    return out
+
+
+@router.get("/{site}/usage", summary="Account quota for one site")
+async def site_usage(site: Provider, request: Request, refresh: bool = False):
+    browser = request.app.state.browser
+    try:
+        return await browser.refresh_usage(site.value) if refresh else browser.usage.get(site.value)
+    except Exception as exc:
+        return {**browser.usage.get(site.value), "error": str(exc)}
 
 
 @router.get("/health", summary="Health check")
-async def health(request: Request):
-    from app.config import SESSION_FILE, HEADLESS
-
-    browser_alive = await request.app.state.browser._is_browser_alive()
-
-    return {
-        "status": "ok" if browser_alive else "degraded",
-        "browser_alive": browser_alive,
+async def health(request: Request, check_login: bool = False):
+    browser = request.app.state.browser
+    connected = browser.is_connected()
+    out = {
+        "status": "ok" if connected else "degraded",
+        "browser_alive": connected,
+        "default_provider": PROVIDER,
         "headless": HEADLESS,
         "session_exists": os.path.exists(SESSION_FILE),
+        "sites": {k: {"tab_open": bool(s.page and not s.page.is_closed())} for k, s in browser.sites.items()},
     }
-
+    if check_login:
+        for k, v in (await browser.login_status()).items():
+            out["sites"][k].update(v)
+    return out

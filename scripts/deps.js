@@ -1,16 +1,17 @@
 "use strict";
 
 const { execSync, spawn } = require("child_process");
+const http = require("http");
 const path = require("path");
 const fs   = require("fs");
-const os   = require("os");
 const { c } = require("./ui");
 const { detectPython } = require("./python");
 const { isPortOpen }   = require("./browser");
+const { LOG_FILE }     = require("./home");
 
 const ROOT     = path.join(__dirname, "..");
+const HOST     = "127.0.0.1";
 const PORT     = 8000;
-const LOG_FILE = path.join(os.tmpdir(), "templlm-server.log");
 
 /**
  * Ensure fastapi, uvicorn, playwright are installed.
@@ -98,4 +99,22 @@ async function startServer() {
   return false;
 }
 
-module.exports = { ensureDeps, startServer, PORT, LOG_FILE };
+// Call the local API. Resolves the raw response (for SSE) or, with json=true, the parsed body.
+function api(method, urlPath, body, { json = true } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : "";
+    const req  = http.request({
+      host: HOST, port: PORT, path: urlPath, method,
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) },
+    }, res => {
+      if (!json) return resolve(res);
+      let buf = "";
+      res.on("data", d => buf += d);
+      res.on("end", () => { try { resolve(JSON.parse(buf)); } catch (e) { reject(new Error(`Bad response from server: ${buf.slice(0, 200)}`)); } });
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+}
+
+module.exports = { ensureDeps, startServer, api, PORT };

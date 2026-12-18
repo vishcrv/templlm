@@ -1,14 +1,13 @@
 "use strict";
 
+const http   = require("http");
 const net    = require("net");
 const fs     = require("fs");
 const path   = require("path");
-const os     = require("os");
 const { execSync, spawn } = require("child_process");
+const { readEnv, profileDir } = require("./home");
 
-const CDP_PORT    = 9222;
-const CDP_PROFILE = path.join(os.tmpdir(), "chrome-cdp-profile");
-const ROOT        = path.join(__dirname, "..");
+const CDP_PORT = 9222;
 
 function isPortOpen(port) {
   return new Promise(resolve => {
@@ -19,11 +18,7 @@ function isPortOpen(port) {
 }
 
 function getMode() {
-  const envPath = path.join(ROOT, ".env");
-  if (!fs.existsSync(envPath)) return "headless";
-  const content = fs.readFileSync(envPath, "utf8");
-  const match   = content.match(/^CDP_URL=(.+)$/m);
-  return match && match[1].trim() ? "cdp" : "headless";
+  return readEnv().CDP_URL ? "cdp" : "headless";
 }
 
 function detectChrome() {
@@ -61,7 +56,7 @@ function detectChrome() {
 function launchChrome(chromePath) {
   const child = spawn(chromePath, [
     `--remote-debugging-port=${CDP_PORT}`,
-    `--user-data-dir=${CDP_PROFILE}`,
+    `--user-data-dir=${profileDir()}`,
   ], { detached: true, stdio: "ignore", windowsHide: false });
   child.on("error", () => {}); // missing binary: ensureBrowser's port poll reports it
   child.unref();
@@ -82,4 +77,15 @@ async function ensureBrowser() {
   return false;
 }
 
-module.exports = { isPortOpen, getMode, detectChrome, ensureBrowser, CDP_PORT, CDP_PROFILE };
+// Open a tab in templlm's Chrome (CDP /json/new); resolves false if it isn't running
+function openTab(url) {
+  return new Promise(resolve => {
+    const req = http.request(
+      { host: "127.0.0.1", port: CDP_PORT, method: "PUT", path: "/json/new?" + encodeURI(url) },
+      res => { res.resume(); resolve(res.statusCode === 200); });
+    req.on("error", () => resolve(false));
+    req.end();
+  });
+}
+
+module.exports = { isPortOpen, getMode, detectChrome, ensureBrowser, openTab, CDP_PORT };
