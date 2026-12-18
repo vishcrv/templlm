@@ -13,7 +13,7 @@ ${c.bold}${c.cyan}┌───────────────────�
 
 const py = detectPython();
 if (!py) {
-  console.warn(`${c.yellow}Python 3.8+ not found.${c.reset} Install it, then run:`);
+  console.warn(`${c.yellow}Python 3.10+ not found.${c.reset} Install it, then run:`);
   console.warn(`  pip install -r requirements.txt`);
   console.warn(`  python -m playwright install chromium\n`);
   console.log(`Then run ${c.cyan}templlm init${c.reset} to get started.\n`);

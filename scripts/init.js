@@ -45,7 +45,7 @@ async function run() {
   step(1, "Python");
   const py = detectPython();
   if (!py) {
-    console.log(`${err}  Python 3.8+ not found. Install it: https://python.org/downloads`);
+    console.log(`${err}  Python 3.10+ not found. Install it: https://python.org/downloads`);
     console.log(`   Then re-run: ${c.cyan}templlm init${c.reset}`);
     rl.close(); return;
   }

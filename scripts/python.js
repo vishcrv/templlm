@@ -20,7 +20,7 @@ function detectPython() {
         timeout: 5000,
       }).toString().trim();
       const m = out.match(/Python (\d+)\.(\d+)/);
-      if (m && (parseInt(m[1]) > 3 || (parseInt(m[1]) === 3 && parseInt(m[2]) >= 8))) {
+      if (m && (parseInt(m[1]) > 3 || (parseInt(m[1]) === 3 && parseInt(m[2]) >= 10))) {
         return { bin, version: `${m[1]}.${m[2]}` };
       }
     } catch {}
