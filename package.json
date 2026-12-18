@@ -6,11 +6,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vishcrv/tempLLM.git"
+    "url": "git+https://github.com/vishcrv/templlm.git"
   },
-  "homepage": "https://github.com/vishcrv/tempLLM#readme",
+  "homepage": "https://github.com/vishcrv/templlm#readme",
   "bugs": {
-    "url": "https://github.com/vishcrv/tempLLM/issues"
+    "url": "https://github.com/vishcrv/templlm/issues"
   },
   "bin": {
     "templlm": "bin/cli.js"

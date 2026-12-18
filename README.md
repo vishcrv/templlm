@@ -509,7 +509,7 @@ templlm init
 ## Contributing
 
 ```bash
-git clone https://github.com/vishcrv/tempLLM && cd tempLLM
+git clone https://github.com/vishcrv/templlm && cd templlm
 npm link        # the global `templlm` now runs this checkout; edits apply immediately
 templlm init
 ```
