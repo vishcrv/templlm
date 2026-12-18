@@ -1,21 +1,20 @@
 """
-main.py — FastAPI application factory
+main.py — FastAPI app; the browser lives on app.state for the app's lifetime
 """
 
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import (
     SESSION_FILE,
     HEADLESS,
-    SLOW_MO,
     RESPONSE_TIMEOUT,
     CDP_URL,
+    PROVIDER,
 )
-from app.browser import ChatGPTBrowser
+from app.browser import ChatBrowser
 from app.routes.ask import router as ask_router
 
 logging.basicConfig(
@@ -24,45 +23,34 @@ logging.basicConfig(
 )
 logger = logging.getLogger("main")
 
-gpt_browser: ChatGPTBrowser | None = None
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global gpt_browser
+    logger.info("Launching %s browser — headless=%s", PROVIDER, HEADLESS)
 
-    mode = "A-CDP" if CDP_URL else "B-Fallback"
-    logger.info("Launching ChatGPT browser — mode=%s headless=%s", mode, HEADLESS)
-
-    gpt_browser = ChatGPTBrowser(
+    browser = ChatBrowser(
         session_file=SESSION_FILE,
         headless=HEADLESS,
-        slow_mo=SLOW_MO,
         response_timeout=RESPONSE_TIMEOUT,
         cdp_url=CDP_URL,
+        provider=PROVIDER,
     )
-    await gpt_browser.start()
+    await browser.start()
+    app.state.browser = browser
     logger.info("Browser ready")
     yield
     logger.info("Shutting down browser")
-    await gpt_browser.stop()
+    await browser.stop()
 
 
 app = FastAPI(
-    title="ChatGPT Scraper API",
+    title="templlm",
     description=(
-        "JSON + SSE-streaming endpoints that scrape ChatGPT via Playwright. "
+        "JSON + SSE-streaming endpoints that drive ChatGPT or Claude via Playwright. "
         "Mode A: CDP (recommended). Mode B: fresh Chromium, no login."
     ),
-    version="2.1.0",
+    version="1.0.1",
     lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
 )
 
 app.include_router(ask_router)

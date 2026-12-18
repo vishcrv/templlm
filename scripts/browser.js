@@ -6,8 +6,9 @@ const path   = require("path");
 const os     = require("os");
 const { execSync, spawn } = require("child_process");
 
-const CDP_PORT = 9222;
-const ROOT     = path.join(__dirname, "..");
+const CDP_PORT    = 9222;
+const CDP_PROFILE = path.join(os.tmpdir(), "chrome-cdp-profile");
+const ROOT        = path.join(__dirname, "..");
 
 function isPortOpen(port) {
   return new Promise(resolve => {
@@ -58,17 +59,12 @@ function detectChrome() {
 }
 
 function launchChrome(chromePath) {
-  const dataDir = path.join(os.tmpdir(), "chrome-cdp-profile");
-  try {
-    const child = spawn(chromePath, [
-      `--remote-debugging-port=${CDP_PORT}`,
-      `--user-data-dir=${dataDir}`,
-    ], { detached: true, stdio: "ignore", windowsHide: false });
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
+  const child = spawn(chromePath, [
+    `--remote-debugging-port=${CDP_PORT}`,
+    `--user-data-dir=${CDP_PROFILE}`,
+  ], { detached: true, stdio: "ignore", windowsHide: false });
+  child.on("error", () => {}); // missing binary: ensureBrowser's port poll reports it
+  child.unref();
 }
 
 async function ensureBrowser() {
@@ -77,7 +73,7 @@ async function ensureBrowser() {
   const chromePath = detectChrome();
   if (!chromePath) return false;
 
-  if (!launchChrome(chromePath)) return false;
+  launchChrome(chromePath);
 
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 500));
@@ -86,4 +82,4 @@ async function ensureBrowser() {
   return false;
 }
 
-module.exports = { getMode, detectChrome, launchChrome, ensureBrowser, CDP_PORT };
+module.exports = { isPortOpen, getMode, detectChrome, ensureBrowser, CDP_PORT, CDP_PROFILE };

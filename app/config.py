@@ -15,17 +15,19 @@ load_dotenv()
 #
 #  MODE B — Fallback (no login)
 #           Playwright launches fresh Chromium, restores session.json if it
-#           exists, and goes straight to ChatGPT. No login flow — ever.
+#           exists, and goes straight to the chat site. No login flow — ever.
 #           If not authenticated, the server will error rather than prompt.
 #
 CDP_URL: str = os.getenv("CDP_URL", "")
 
+# ── Chat site: chatgpt | claude ───────────────────────────────────────────────
+PROVIDER: str = os.getenv("PROVIDER", "chatgpt").strip().lower()
+
 # ── Browser / Playwright ──────────────────────────────────────────────────────
 SESSION_FILE: str     = os.getenv("SESSION_FILE", "./session.json")
 HEADLESS: bool        = os.getenv("HEADLESS", "false").lower() == "true"
-SLOW_MO: int          = int(os.getenv("SLOW_MO", "0"))
 RESPONSE_TIMEOUT: int = int(os.getenv("RESPONSE_TIMEOUT", "120"))
 
 # ── Server ────────────────────────────────────────────────────────────────────
-HOST: str = os.getenv("HOST", "0.0.0.0")
+HOST: str = os.getenv("HOST", "127.0.0.1")
 PORT: int = int(os.getenv("PORT", "8000"))

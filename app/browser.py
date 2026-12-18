@@ -1,46 +1,8 @@
 """
-browser.py — Playwright automation for ChatGPT
+browser.py — Playwright automation for chat sites (ChatGPT, Claude).
 
-Two connection modes, selected automatically at startup:
-
-  MODE A  CDP_URL is set AND Chrome is actually reachable
-          ─────────────────────────────────────────────────
-          A lightweight HTTP probe hits /json/version before Playwright
-          is involved. If the port is closed the probe fails in <5 ms
-          and we skip straight to Mode B — no long Playwright timeouts.
-
-          Launch Chrome once (keep the window open):
-
-            Windows (PowerShell):
-              & "C:\Program Files\Google\Chrome\Application\chrome.exe" `
-                --remote-debugging-port=9222 `
-                --user-data-dir=C:\temp\chrome-cdp-profile
-
-            macOS / Linux:
-              google-chrome --remote-debugging-port=9222 \
-                --user-data-dir=/tmp/chrome-cdp-profile
-
-          Log in to ChatGPT in that window, then start this server.
-
-  MODE B  CDP_URL not set  OR  Chrome not reachable  (automatic fallback)
-          ──────────────────────────────────────────────────────────────
-          Playwright launches a fresh Chromium, restores session.json if
-          it exists, and navigates to ChatGPT.
-          No login flow is ever attempted. If ChatGPT is not authenticated
-          the server raises immediately with a debug screenshot.
-
-Cross-platform (Windows + Linux):
-  • HTTP probe uses only stdlib — zero extra deps
-  • Platform-specific Chromium launch args (Linux sandbox flags omitted on Windows)
-  • Screenshot paths use ./ (works on both OSes)
-
-Best practices (playwright-skill):
-  • Zero fixed wait_for_timeout() calls — all waits are condition-based
-  • wait_for_load_state("networkidle") after every navigation
-  • safeClick() + safeFill() helpers with retry
-  • Named route handler (no lambda closure surprises)
-  • try/finally everywhere to guarantee browser cleanup
-  • Debug screenshots auto-saved on failures
+Mode A: connect over CDP to a running, logged-in Chrome (CDP_URL).
+Mode B: launch Chromium and restore session.json. Never attempts a login.
 """
 
 import asyncio
@@ -57,24 +19,77 @@ from playwright.async_api import (
     BrowserContext,
     Page,
     Playwright,
-    Locator,
     Route,
     TimeoutError as PlaywrightTimeout,
 )
 
 logger = logging.getLogger("browser")
 
-# ── URLs ───────────────────────────────────────────────────────────────────────
-CHATGPT_URL = "https://chatgpt.com"
-CHATGPT_NEW = "https://chatgpt.com/?model=auto"
-
-# ── Selectors ─────────────────────────────────────────────────────────────────
-SEL_CHAT_INPUT     = "#prompt-textarea, div[contenteditable='true'][data-id='root']"
-SEL_SEND_BUTTON    = "button[data-testid='send-button'], button[aria-label='Send prompt']"
-SEL_STOP_BUTTON    = "button[aria-label='Stop streaming'], button[data-testid='stop-button']"
-SEL_RESPONSE_BLOCK = "div[data-message-author-role='assistant']"
+# ── Providers: URLs + selectors per site ─────────────────────────────────────
+# pending = assistant turn still streaming (matches nothing once the answer is final)
+PROVIDERS = {
+    "chatgpt": {
+        "name":     "ChatGPT",
+        "host":     "chatgpt.com",
+        "url":      "https://chatgpt.com",
+        "new":      "https://chatgpt.com/?model=auto",
+        "input":    "div.ProseMirror[contenteditable='true'][aria-label='Ask ChatGPT'], #prompt-textarea",
+        "send":     "form button[aria-label='Send'], button[data-testid='send-button']",
+        "stop":     "form button[aria-label='Stop'], button[aria-label='Stop streaming'], button[data-testid='stop-button']",
+        "response": "[data-markdown-text-style='assistant-message'], div[data-message-author-role='assistant']",
+        "pending":  "[data-chatgpt-assistant-response]:not([data-final-response])",
+    },
+    "claude": {
+        "name":     "Claude",
+        "host":     "claude.ai",
+        "url":      "https://claude.ai",
+        "new":      "https://claude.ai/new",
+        "input":    "[data-testid='chat-input']",
+        "send":     "button[data-testid='chat-input-send']",
+        "stop":     "button[data-testid='chat-input-stop']",
+        "response": "[data-testid='assistant-message'] .standard-markdown",
+        "pending":  "[data-is-streaming='true']",
+    },
+}
 
 BLOCKED_RESOURCE_TYPES = {"image", "media", "font", "stylesheet"}
+
+# Answer element -> plain markdown. innerText alone drops list numbers (CSS
+# markers) and leaks UI chrome (code-block labels, copy buttons), so render a
+# cleaned clone off-screen and read that instead. Works for ChatGPT and Claude.
+TO_MARKDOWN_JS = r"""
+(el) => {
+  const c = el.cloneNode(true);
+  c.style.cssText = 'position:fixed;left:-100000px;top:0;width:' + el.clientWidth + 'px';
+  document.body.append(c);
+  try {
+    c.querySelectorAll("button, svg, .sr-only, [data-markdown-copy='exclude'], [data-chrome]")
+     .forEach(n => n.remove());
+    const blocks = [...c.querySelectorAll('[data-code-block], pre')];
+    blocks.filter(b => !blocks.some(o => o !== b && o.contains(b))).forEach(b => {
+      const lang = b.dataset.language
+        || (b.querySelector("code[class*='language-']")?.className.match(/language-([\w+#-]+)/) || [])[1]
+        || (b.closest("[role='group'][aria-label$=' code']")?.getAttribute('aria-label') || '').slice(0, -5);
+      const pre = document.createElement('pre');
+      // CodeMirror (ChatGPT): one .cm-line per source line; innerText pads blank lines
+      const lines = [...b.querySelectorAll('.cm-line')];
+      const code  = lines.length ? lines.map(l => l.textContent).join('\n') : b.innerText;
+      pre.textContent = '```' + lang + '\n' + code.replace(/\n+$/, '') + '\n```';
+      b.replaceWith(pre);
+    });
+    c.querySelectorAll(':not(pre) > code').forEach(n => { n.textContent = '`' + n.textContent + '`'; });
+    c.querySelectorAll('li').forEach(li => {
+      const ol = li.parentElement?.tagName === 'OL' ? li.parentElement : null;
+      const i  = [...li.parentElement.children].indexOf(li) + (ol ? ol.start || 1 : 0);
+      const p  = [...li.querySelectorAll('p')].find(x => x.closest('li') === li) || li;
+      p.prepend(ol ? i + '. ' : '- ');
+    });
+    c.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => h.prepend('#'.repeat(+h.tagName[1]) + ' '));
+    return c.innerText.trim();
+  } finally { c.remove(); }
+}
+"""
+
 
 IS_WINDOWS = platform.system() == "Windows"
 
@@ -135,67 +150,24 @@ async def _block_heavy_resources(route: Route) -> None:
         await route.continue_()
 
 
-# ── playwright-skill helpers ───────────────────────────────────────────────────
-
-async def safe_click(
-    locator: Locator,
-    *,
-    retries: int = 3,
-    delay_ms: int = 500,
-    timeout: int = 10_000,
-) -> None:
-    last_exc: Exception | None = None
-    for attempt in range(1, retries + 1):
-        try:
-            await locator.wait_for(state="visible", timeout=timeout)
-            await locator.click(timeout=timeout)
-            return
-        except PlaywrightTimeout as exc:
-            last_exc = exc
-            logger.warning("safe_click attempt %d/%d failed", attempt, retries)
-            await asyncio.sleep(delay_ms / 1000)
-    raise RuntimeError(f"safe_click failed after {retries} retries") from last_exc
-
-
-async def safe_fill(
-    locator: Locator,
-    value: str,
-    *,
-    timeout: int = 10_000,
-) -> None:
-    await locator.wait_for(state="visible", timeout=timeout)
-    await locator.clear()
-    await locator.fill(value, timeout=timeout)
-
-
 # ── Main class ─────────────────────────────────────────────────────────────────
 
-class ChatGPTBrowser:
-    """
-    Single persistent Playwright session for ChatGPT.
-    asyncio.Lock serialises concurrent /ask requests.
-
-    Startup decision tree
-    ─────────────────────
-    CDP_URL set?
-      ├─ YES → probe /json/version (HTTP, <5 ms)
-      │          ├─ reachable  → Mode A (CDP connect)
-      │          │               └─ still fails? → Mode B
-      │          └─ unreachable → Mode B (no wait)
-      └─ NO  → Mode B directly
-    """
+class ChatBrowser:
+    """Single persistent Playwright session; asyncio.Lock serialises requests."""
 
     def __init__(
         self,
         session_file: str = "./session.json",
         headless: bool = True,
-        slow_mo: int = 0,
         response_timeout: int = 120,
         cdp_url: str = "",
+        provider: str = "chatgpt",
     ):
+        if provider not in PROVIDERS:
+            raise ValueError(f"Unknown PROVIDER {provider!r}; use one of {', '.join(PROVIDERS)}")
+        self.p                = PROVIDERS[provider]
         self.session_file     = Path(session_file)
         self.headless         = headless
-        self.slow_mo          = slow_mo
         self.response_timeout = response_timeout
         self.cdp_url          = cdp_url
 
@@ -242,8 +214,8 @@ class ChatGPTBrowser:
     # ── Shared cleanup ─────────────────────────────────────────────────────────
 
     async def _cleanup_browser(self) -> None:
-        """Close context + browser without touching _playwright."""
-        for obj, name in [(self._context, "context"), (self._browser, "browser")]:
+        """Close page + context + browser without touching _playwright."""
+        for obj, name in [(self._page, "page"), (self._context, "context"), (self._browser, "browser")]:
             if obj is not None:
                 try:
                     await obj.close()
@@ -267,24 +239,22 @@ class ChatGPTBrowser:
             self._context = await self._browser.new_context()
             logger.warning("No existing context — created fresh one; login may be required")
 
-        pages      = self._context.pages
-        self._page = pages[0] if pages else await self._context.new_page()
-
-        if "chatgpt.com" not in self._page.url:
-            await self._page.goto(CHATGPT_URL, wait_until="domcontentloaded")
-            try:
-                await self._page.wait_for_load_state("networkidle", timeout=60_000)
-            except PlaywrightTimeout:
-                logger.warning("CDP networkidle timed out — continuing anyway")
+        # Own tab, freshly loaded: never hijack the user's tabs or trust a stale one
+        self._page = await self._context.new_page()
+        await self._page.goto(self.p["url"], wait_until="domcontentloaded")
+        try:
+            await self._page.wait_for_load_state("networkidle", timeout=60_000)
+        except PlaywrightTimeout:
+            logger.warning("CDP networkidle timed out — continuing anyway")
 
         if not await self._is_logged_in():
             raise RuntimeError(
-                "CDP-connected Chrome is NOT logged in to ChatGPT.\n"
-                "Open that Chrome window, navigate to chatgpt.com, log in manually, "
+                f"CDP-connected Chrome is NOT logged in to {self.p['name']}.\n"
+                f"Open that Chrome window, navigate to {self.p['host']}, log in manually, "
                 "then restart this server."
             )
 
-        logger.info("CDP connection confirmed — ChatGPT session active")
+        logger.info("CDP connection confirmed — %s session active", self.p["name"])
 
     # ── Mode B — Fallback ──────────────────────────────────────────────────────
 
@@ -297,7 +267,6 @@ class ChatGPTBrowser:
 
         self._browser = await self._playwright.chromium.launch(
             headless=self.headless,
-            slow_mo=self.slow_mo,
             args=_chromium_args(),
         )
 
@@ -326,7 +295,7 @@ class ChatGPTBrowser:
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
         )
 
-        await self._page.goto(CHATGPT_URL, wait_until="domcontentloaded")
+        await self._page.goto(self.p["url"], wait_until="domcontentloaded")
         try:
             await self._page.wait_for_load_state("networkidle", timeout=60_000)
         except PlaywrightTimeout:
@@ -336,14 +305,14 @@ class ChatGPTBrowser:
             screenshot = "./session-required.png"
             await self._page.screenshot(path=screenshot, full_page=True)
             raise RuntimeError(
-                "ChatGPT is not authenticated in fallback mode.\n"
+                f"{self.p['name']} is not authenticated in fallback mode.\n"
                 "Options:\n"
-                "  1. Set CDP_URL in .env and log in to ChatGPT in that Chrome window (Mode A).\n"
+                f"  1. Set CDP_URL in .env and log in to {self.p['name']} in that Chrome window (Mode A).\n"
                 "  2. Place a valid session.json next to this project (Mode B with cookies).\n"
                 f"Screenshot saved → {screenshot}"
             )
 
-        logger.info("Fallback mode — ChatGPT session verified")
+        logger.info("Fallback mode — %s session verified", self.p["name"])
 
     # ── Teardown ───────────────────────────────────────────────────────────────
 
@@ -360,7 +329,7 @@ class ChatGPTBrowser:
     async def _is_logged_in(self) -> bool:
         try:
             await self._page.wait_for_selector(
-                SEL_CHAT_INPUT, state="visible", timeout=6_000
+                self.p["input"], state="visible", timeout=6_000
             )
             return True
         except PlaywrightTimeout:
@@ -405,63 +374,64 @@ class ChatGPTBrowser:
                     raise
 
     async def _do_ask_stream(self, prompt: str, new_chat: bool = False) -> AsyncGenerator[str, None]:
-        page = self._page
+        page, p = self._page, self.p
 
-        if new_chat or "chatgpt.com" not in page.url.lower():
-            await page.goto(CHATGPT_NEW, wait_until="domcontentloaded")
-            await page.wait_for_selector(SEL_CHAT_INPUT, state="visible", timeout=30_000)
+        if new_chat or p["host"] not in page.url.lower():
+            await page.goto(p["new"], wait_until="domcontentloaded")
+            await page.wait_for_selector(p["input"], state="visible", timeout=30_000)
             try:
                 await page.wait_for_load_state("networkidle", timeout=30_000)
             except PlaywrightTimeout:
                 logger.debug("networkidle timed out on prompt page — continuing")
         else:
             # Ensure chat input is visible even if we didn't explicitly navigate
-            await page.wait_for_selector(SEL_CHAT_INPUT, state="visible", timeout=10_000)
+            await page.wait_for_selector(p["input"], state="visible", timeout=10_000)
 
-        prior_count = await page.locator(SEL_RESPONSE_BLOCK).count()
+        prior_count = await page.locator(p["response"]).count()
 
-        chat_input = page.locator(SEL_CHAT_INPUT)
-        await safe_fill(chat_input, prompt)
+        chat_input = page.locator(p["input"]).first
+        await chat_input.fill(prompt)
 
-        send_btn = page.locator(SEL_SEND_BUTTON)
         try:
-            await safe_click(send_btn, timeout=5_000)
+            await page.locator(p["send"]).first.click(timeout=5_000)
         except Exception:
             logger.debug("Send button not clickable — using Enter key")
             await chat_input.press("Enter")
 
         logger.info("Prompt submitted (%d chars)", len(prompt))
 
-        await page.locator(SEL_RESPONSE_BLOCK).nth(prior_count).wait_for(
+        await page.locator(p["response"]).nth(prior_count).wait_for(
             state="attached", timeout=15_000
         )
 
-        last_text = ""
-        deadline  = asyncio.get_event_loop().time() + self.response_timeout
+        sent     = ""
+        deadline = asyncio.get_event_loop().time() + self.response_timeout
 
         try:
             while asyncio.get_event_loop().time() < deadline:
-                blocks = page.locator(SEL_RESPONSE_BLOCK)
+                blocks = page.locator(p["response"])
                 count  = await blocks.count()
 
                 if count == 0:
                     await asyncio.sleep(0.2)
                     continue
 
-                current_block = blocks.nth(count - 1)
-                current_text  = await current_block.inner_text()
+                text = await blocks.nth(count - 1).evaluate(TO_MARKDOWN_JS)
+                done = bool(text) and await self._is_generation_done(page)
 
-                if len(current_text) > len(last_text):
-                    delta     = current_text[len(last_text):]
-                    last_text = current_text
-                    if delta.strip():
-                        yield delta
+                # The last block may still re-render (markdown → list/code, open
+                # code fences), so only finished blocks go out until the end.
+                cut    = text.rfind("\n\n")
+                stable = text if done else text[: cut + 2] if cut >= 0 else ""
+                if stable.startswith(sent) and len(stable) > len(sent):
+                    yield stable[len(sent):]
+                    sent = stable
 
-                if await self._is_generation_done(page):
-                    final_text = await current_block.inner_text()
-                    if len(final_text) > len(last_text):
-                        yield final_text[len(last_text):]
-                    logger.info("Response complete (%d chars)", len(final_text))
+                if done:
+                    if sent != text:
+                        logger.warning("Streamed text diverged from the final answer; resending it")
+                        yield "\n\n[re-rendered answer]\n" + text
+                    logger.info("Response complete (%d chars)", len(text))
                     return
 
                 await asyncio.sleep(0.2)
@@ -483,25 +453,8 @@ class ChatGPTBrowser:
 
     async def _is_generation_done(self, page: Page) -> bool:
         try:
-            stop_btn = page.locator(SEL_STOP_BUTTON)
-            if await stop_btn.is_visible():
+            if await page.locator(self.p["stop"]).first.is_visible():
                 return False
-            send_btn = page.locator(SEL_SEND_BUTTON)
-            if await send_btn.count() > 0:
-                return await send_btn.is_enabled()
-            return True
+            return await page.locator(self.p["pending"]).count() == 0
         except Exception:
             return False
-
-    # ── Utility ────────────────────────────────────────────────────────────────
-
-    async def screenshot(self, path: str = "./chatgpt-debug.png") -> str:
-        await self._page.screenshot(path=path, full_page=True)
-        logger.info("Screenshot saved at: %s", path)
-        return path
-
-    async def invalidate_session(self) -> None:
-        """Delete persisted session.json (Mode B only)."""
-        if self.session_file.exists():
-            self.session_file.unlink()
-            logger.info("session.json cleared")

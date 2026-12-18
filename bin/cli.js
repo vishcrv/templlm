@@ -2,98 +2,22 @@
 "use strict";
 
 const http     = require("http");
-const net      = require("net");
 const path     = require("path");
 const fs       = require("fs");
-const os       = require("os");
 const readline = require("readline");
-const { spawn }          = require("child_process");
-const { detectPython }   = require("../scripts/python");
-const { getMode, ensureBrowser } = require("../scripts/browser");
-const { ensureDeps }     = require("../scripts/deps");
-const { version }        = require("../package.json");
+const { c }    = require("../scripts/ui");
+const { isPortOpen, getMode, ensureBrowser } = require("../scripts/browser");
+const { startServer, PORT, LOG_FILE }        = require("../scripts/deps");
+const { version } = require("../package.json");
 
-const HOST     = "127.0.0.1";
-const PORT     = 8000;
-const ENDPOINT = `http://${HOST}:${PORT}`;
-const ROOT     = path.join(__dirname, "..");
-const LOG_FILE = path.join(os.tmpdir(), "templlm-server.log");
-const PYTHON   = (detectPython() || {}).bin || "python";
-
-// ── Colours ──────────────────────────────────────────────────────────────────
-const c = process.stdout.isTTY ? {
-  reset: "\x1b[0m", bold: "\x1b[1m", dim: "\x1b[2m",
-  green: "\x1b[32m", yellow: "\x1b[33m", cyan: "\x1b[36m", red: "\x1b[31m",
-} : { reset:"", bold:"", dim:"", green:"", yellow:"", cyan:"", red:"" };
-
-// ── Network helpers ───────────────────────────────────────────────────────────
-
-function isPortOpen() {
-  return new Promise(resolve => {
-    const s = net.createConnection(PORT, HOST);
-    s.on("connect", () => { s.destroy(); resolve(true); });
-    s.on("error",   () => resolve(false));
-  });
-}
-
-function httpGet(urlPath) {
-  return new Promise(resolve => {
-    http.get(`${ENDPOINT}${urlPath}`, res => resolve(res.statusCode))
-        .on("error", () => resolve(null));
-  });
-}
-
-async function waitForServer(timeoutSecs = 90) {
-  const deadline = Date.now() + timeoutSecs * 1000;
-  while (Date.now() < deadline) {
-    if (await httpGet("/health") !== null) return true;
-    await new Promise(r => setTimeout(r, 1000));
-  }
-  return false;
-}
+const HOST = "127.0.0.1";
+const ROOT = path.join(__dirname, "..");
 
 // ── Server management ─────────────────────────────────────────────────────────
 
 async function ensureServer() {
-  if (await isPortOpen()) return;
-
-  const runPy = path.join(ROOT, "run.py");
-  if (!fs.existsSync(runPy)) {
-    console.error(`${c.red}Error:${c.reset} run.py not found. Reinstall: npm install -g templlm`);
-    process.exit(1);
-  }
-
-  ensureDeps(PYTHON, c);
-
-  const logFd = fs.openSync(LOG_FILE, "w");
-  const child = spawn(PYTHON, [runPy], {
-    detached:    true,
-    stdio:       ["ignore", logFd, logFd],
-    cwd:         ROOT,
-    windowsHide: true,
-  });
-  child.unref();
-  fs.closeSync(logFd);
-
-  process.stderr.write(`${c.dim}Starting server...${c.reset}`);
-  const tick = setInterval(() => process.stderr.write("."), 1000);
-  const ready = await waitForServer(90);
-  clearInterval(tick);
-  process.stderr.write("\n");
-
-  if (!ready) {
-    console.error(`${c.red}Server failed to start.${c.reset}`);
-    if (fs.existsSync(LOG_FILE)) {
-      const log = fs.readFileSync(LOG_FILE, "utf8").trim().split("\n").slice(-20).join("\n");
-      if (log) {
-        console.error(`\n${c.dim}── server log ──${c.reset}`);
-        console.error(log);
-        console.error(`${c.dim}────────────────${c.reset}\n`);
-      }
-    }
-    console.error(`Full log: ${c.dim}${LOG_FILE}${c.reset}`);
-    process.exit(1);
-  }
+  if (await isPortOpen(PORT)) return;
+  if (!(await startServer())) process.exit(1);
 }
 
 async function ensureBackend() {
@@ -146,7 +70,7 @@ async function streamResponse(prompt, new_chat = false) {
         let data;
         try { data = JSON.parse(t.slice(5).trim()); } catch { data = { raw: t.slice(5).trim() }; }
 
-        if      (event === "message") process.stdout.write((data.delta ?? "").replace(/\\n/g, "\n"));
+        if      (event === "message") process.stdout.write(data.delta ?? "");
         else if (event === "done")    { process.stdout.write("\n"); resolve(); return; }
         else if (event === "error")   { reject(new Error(data.error || "Server error")); return; }
       }
@@ -249,15 +173,6 @@ function tailLogs() {
   process.on("SIGINT", () => { watcher.close(); process.exit(0); });
 }
 
-// ── Stop ──────────────────────────────────────────────────────────────────────
-
-async function stopAll() {
-  // Defer to status.js's exported helpers to avoid duplication
-  const { stopAll: _stop } = require("../scripts/status");
-  const mode = getMode();
-  await _stop(mode);
-}
-
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 const args = process.argv.slice(2);
@@ -283,7 +198,7 @@ if (cmd === "init" || cmd === "setup") {
 
 } else if (cmd === "stop") {
   (async () => {
-    await stopAll();
+    await require("../scripts/status").stopAll(getMode());
     process.exit(0);
   })();
 

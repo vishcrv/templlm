@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 
 class AskRequest(BaseModel):
     prompt: str = Field(
-        ..., min_length=1, max_length=4000,
-        description="The prompt to send to ChatGPT",
+        ..., min_length=1, max_length=100000,
+        description="The prompt to send",
     )
     new_chat: bool = Field(
         False, description="If true, start a new chat instead of continuing the previous one",
@@ -21,7 +21,7 @@ class AskResponse(BaseModel):
         ..., description="'ok' on success, 'error' on failure",
     )
     response: Optional[str] = Field(
-        None, description="The full ChatGPT response text",
+        None, description="The full response text",
     )
     error: Optional[str] = Field(
         None, description="Error message (only present when status='error')",

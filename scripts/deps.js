@@ -1,50 +1,101 @@
 "use strict";
 
-const { execSync } = require("child_process");
+const { execSync, spawn } = require("child_process");
 const path = require("path");
+const fs   = require("fs");
+const os   = require("os");
+const { c } = require("./ui");
+const { detectPython } = require("./python");
+const { isPortOpen }   = require("./browser");
 
-const ROOT = path.join(__dirname, "..");
+const ROOT     = path.join(__dirname, "..");
+const PORT     = 8000;
+const LOG_FILE = path.join(os.tmpdir(), "templlm-server.log");
 
 /**
  * Ensure fastapi, uvicorn, playwright are installed.
- * Exits the process on failure.
+ * Returns false on failure (caller decides whether to exit).
  * @param {string} python - python binary name
- * @param {object} c      - colour map (may be empty {})
  */
-function ensureDeps(python, c = {}) {
-  const y = c.yellow || "";
-  const r = c.red   || "";
-  const x = c.reset || "";
-
+function ensureDeps(python) {
   try {
     execSync(`${python} -c "import fastapi, uvicorn, playwright"`,
       { stdio: "pipe", cwd: ROOT, timeout: 10000 });
-    return; // already installed
+    return true; // already installed
   } catch {}
 
-  console.log(`${y}First run — installing dependencies...${x}`);
+  console.log(`${c.yellow}First run — installing dependencies...${c.reset}`);
   try {
     try {
       execSync(`${python} -m pip --version`, { stdio: "ignore" });
     } catch {
-      console.log(`${y}Installing pip...${x}`);
+      console.log(`${c.yellow}Installing pip...${c.reset}`);
       execSync(`${python} -m ensurepip --upgrade`, { stdio: "inherit" });
     }
     execSync(
       `${python} -m pip install -r requirements.txt --quiet`,
       { stdio: "inherit", cwd: ROOT, timeout: 300000 }
     );
-    console.log(`${y}Installing browser (chromium)...${x}`);
+    console.log(`${c.yellow}Installing browser (chromium)...${c.reset}`);
     execSync(
       `${python} -m playwright install chromium`,
       { stdio: "inherit", cwd: ROOT, timeout: 300000 }
     );
+    return true;
   } catch {
-    console.error(`${r}Dependency install failed.${x} Run manually:`);
+    console.error(`${c.red}Dependency install failed.${c.reset} Run manually:`);
     console.error(`  ${python} -m pip install -r requirements.txt`);
     console.error(`  ${python} -m playwright install chromium`);
-    process.exit(1);
+    return false;
   }
 }
 
-module.exports = { ensureDeps };
+/**
+ * Spawn `python run.py` detached, logging to LOG_FILE, and wait for the port.
+ * Prints the log tail and returns false on failure.
+ */
+async function startServer() {
+  const runPy = path.join(ROOT, "run.py");
+  if (!fs.existsSync(runPy)) {
+    console.error(`${c.red}Error:${c.reset} run.py not found. Reinstall: npm install -g templlm`);
+    return false;
+  }
+
+  const python = (detectPython() || {}).bin || "python";
+  if (!ensureDeps(python)) return false;
+
+  const logFd = fs.openSync(LOG_FILE, "w");
+  const child = spawn(python, [runPy], {
+    detached:    true,
+    stdio:       ["ignore", logFd, logFd],
+    cwd:         ROOT,
+    windowsHide: true,
+  });
+  child.unref();
+  fs.closeSync(logFd);
+
+  // uvicorn binds the port only after app startup, so open port == ready
+  process.stderr.write(`${c.dim}Starting server...${c.reset}`);
+  let ready = false;
+  for (let i = 0; i < 90 && !ready; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    process.stderr.write(".");
+    ready = await isPortOpen(PORT);
+  }
+  process.stderr.write("\n");
+  if (ready) return true;
+
+  console.error(`${c.red}Server failed to start.${c.reset}`);
+  if (fs.existsSync(LOG_FILE)) {
+    const log = fs.readFileSync(LOG_FILE, "utf8").trim().split("\n").slice(-20).join("\n");
+    if (log) {
+      console.error(`\n${c.dim}── server log ──${c.reset}`);
+      console.error(log);
+      console.error(`${c.dim}────────────────${c.reset}\n`);
+    }
+  }
+  console.error(`Full log: ${c.dim}${LOG_FILE}${c.reset}`);
+  return false;
+}
+
+module.exports = { ensureDeps, startServer, PORT, LOG_FILE };

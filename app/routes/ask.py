@@ -6,7 +6,7 @@ import json
 import logging
 import os
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from app.models import AskRequest, AskResponse
@@ -19,18 +19,15 @@ router = APIRouter()
 # ── SSE helpers ────────────────────────────────────────────────────────────────
 
 def sse_event(data: str, event: str = "message") -> str:
-    """Format a single SSE event."""
-    safe = data.replace("\n", "\\n")
-    return f"event: {event}\ndata: {safe}\n\n"
+    """Format a single SSE event (data is JSON, so it has no raw newlines)."""
+    return f"event: {event}\ndata: {data}\n\n"
 
 
-async def _stream_sse(prompt: str, new_chat: bool = False):
+async def _stream_sse(gpt_browser, prompt: str, new_chat: bool = False):
     """
     Async generator yielding SSE-formatted events.
     Events: start → message (chunks) → done | error
     """
-    from app.main import gpt_browser  # deferred to avoid circular import
-
     try:
         yield sse_event(json.dumps({"status": "started"}), event="start")
 
@@ -54,17 +51,14 @@ async def _stream_sse(prompt: str, new_chat: bool = False):
 @router.post(
     "/ask",
     response_model=AskResponse,
-    summary="Send a prompt to ChatGPT and receive a JSON response",
+    summary="Send a prompt and receive a JSON response",
 )
-async def ask(body: AskRequest):
+async def ask(body: AskRequest, request: Request):
     """
     Collects the full streamed response and returns it as a single JSON object.
     Ideal for Postman, curl, and any HTTP client that doesn't support SSE.
     """
-    from app.main import gpt_browser
-
-    if gpt_browser is None:
-        raise HTTPException(status_code=503, detail="Browser not initialised yet")
+    gpt_browser = request.app.state.browser
 
     try:
         chunks: list[str] = []
@@ -80,18 +74,13 @@ async def ask(body: AskRequest):
 
 @router.post(
     "/ask/stream",
-    summary="Send a prompt to ChatGPT and stream the response via SSE",
+    summary="Send a prompt and stream the response via SSE",
     response_description="Server-Sent Events stream",
 )
-async def ask_stream(body: AskRequest):
+async def ask_stream(body: AskRequest, request: Request):
     """SSE streaming endpoint — use this from frontends that consume EventSource."""
-    from app.main import gpt_browser
-
-    if gpt_browser is None:
-        raise HTTPException(status_code=503, detail="Browser not initialised yet")
-
     return StreamingResponse(
-        _stream_sse(body.prompt, new_chat=body.new_chat),
+        _stream_sse(request.app.state.browser, body.prompt, new_chat=body.new_chat),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -101,41 +90,15 @@ async def ask_stream(body: AskRequest):
 
 
 @router.get("/health", summary="Health check")
-async def health():
-    from app.main import gpt_browser
+async def health(request: Request):
     from app.config import SESSION_FILE, HEADLESS
 
-    browser_alive = False
-    if gpt_browser is not None:
-        browser_alive = await gpt_browser._is_browser_alive()
+    browser_alive = await request.app.state.browser._is_browser_alive()
 
     return {
         "status": "ok" if browser_alive else "degraded",
-        "browser_ready": gpt_browser is not None,
         "browser_alive": browser_alive,
         "headless": HEADLESS,
         "session_exists": os.path.exists(SESSION_FILE),
     }
 
-
-@router.post("/screenshot", summary="Take a debug screenshot of the current page")
-async def take_screenshot():
-    from app.main import gpt_browser
-
-    if gpt_browser is None:
-        raise HTTPException(status_code=503, detail="Browser not initialised")
-    path = await gpt_browser.screenshot()
-    return {"screenshot_path": path}
-
-
-@router.post(
-    "/session/invalidate",
-    summary="Delete saved session — next server restart will re-authenticate",
-)
-async def invalidate_session():
-    from app.main import gpt_browser
-
-    if gpt_browser is None:
-        raise HTTPException(status_code=503, detail="Browser not initialised")
-    await gpt_browser.invalidate_session()
-    return {"status": "session deleted — restart server to re-authenticate"}

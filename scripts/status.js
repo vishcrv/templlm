@@ -1,101 +1,29 @@
 #!/usr/bin/env node
 "use strict";
 
-const http     = require("http");
-const net      = require("net");
 const path     = require("path");
 const readline = require("readline");
-const os       = require("os");
-const fs       = require("fs");
-const { spawnSync, spawn } = require("child_process");
-const { detectPython }     = require("./python");
-const { getMode, ensureBrowser, CDP_PORT } = require("./browser");
-const { ensureDeps }       = require("./deps");
+const { spawnSync } = require("child_process");
+const { c, confirm } = require("./ui");
+const { isPortOpen, getMode, ensureBrowser, CDP_PORT } = require("./browser");
+const { startServer, PORT } = require("./deps");
 
-const HOST     = "127.0.0.1";
-const PORT     = 8000;
-const ROOT     = path.join(__dirname, "..");
-const LOG_FILE = path.join(os.tmpdir(), "templlm-server.log");
-const PYTHON   = (detectPython() || {}).bin || "python";
+const ROOT = path.join(__dirname, "..");
 
-// ── Colours ───────────────────────────────────────────────────────────────────
-const c = {
-  reset:  "\x1b[0m",
-  bold:   "\x1b[1m",
-  dim:    "\x1b[2m",
-  green:  "\x1b[32m",
-  yellow: "\x1b[33m",
-  cyan:   "\x1b[36m",
-  red:    "\x1b[31m",
-};
-
-function isPortOpen(port = PORT) {
-  return new Promise(resolve => {
-    const s = net.createConnection(port, HOST);
-    s.on("connect", () => { s.destroy(); resolve(true); });
-    s.on("error",   () => resolve(false));
-  });
-}
-
-function prompt(rl, question) {
-  return new Promise(resolve => rl.question(question, resolve));
-}
-
-async function confirm(rl, question, defaultYes = true) {
-  const hint = defaultYes ? "(Y/n)" : "(y/N)";
-  const ans  = (await prompt(rl, `${c.bold}${question}${c.reset} ${c.dim}${hint}${c.reset} `)).trim().toLowerCase();
-  if (!ans) return defaultYes;
-  return ans === "y" || ans === "yes";
-}
-
-async function startServer() {
-  const runPy = path.join(ROOT, "run.py");
-  ensureDeps(PYTHON, c);
-  process.stdout.write(`${c.dim}Starting server${c.reset}`);
-
-  const logFd = fs.openSync(LOG_FILE, "w");
-  const child = spawn(PYTHON, [runPy], {
-    detached:    true,
-    stdio:       ["ignore", logFd, logFd],
-    cwd:         ROOT,
-    windowsHide: true,
-  });
-  child.unref();
-  fs.closeSync(logFd);
-
-  for (let i = 0; i < 30; i++) {
-    process.stdout.write(".");
-    await new Promise(r => setTimeout(r, 1000));
-    if (await isPortOpen(PORT)) {
-      process.stdout.write(`\n${c.green}● Server started at http://${HOST}:${PORT}${c.reset}\n`);
-      return true;
-    }
-  }
-  process.stdout.write(`\n${c.red}Failed to start server. Check logs: ${LOG_FILE}${c.reset}\n`);
-  return false;
-}
-
-function killServer() {
+// Kill processes whose command line contains `text` (literal match, no shell).
+function killMatching(text) {
   if (process.platform === "win32") {
     spawnSync("powershell.exe", [
-      "-Command",
-      "Get-WmiObject Win32_Process | Where-Object { $_.CommandLine -match 'run.py' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
-    ], { stdio: "ignore" });
+      "-NoProfile", "-Command",
+      "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:TEMPLLM_KILL) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
+    ], { stdio: "ignore", env: { ...process.env, TEMPLLM_KILL: text } });
   } else {
-    spawnSync("pkill", ["-f", "run.py"], { stdio: "ignore" });
+    spawnSync("pkill", ["-f", "--", text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")], { stdio: "ignore" });
   }
 }
 
-function killBrowser() {
-  if (process.platform === "win32") {
-    spawnSync("powershell.exe", [
-      "-Command",
-      `Get-WmiObject Win32_Process | Where-Object { $_.CommandLine -match '${CDP_PORT}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
-    ], { stdio: "ignore" });
-  } else {
-    spawnSync("pkill", ["-f", `--remote-debugging-port=${CDP_PORT}`], { stdio: "ignore" });
-  }
-}
+const killServer  = () => killMatching(path.join(ROOT, "run.py"));
+const killBrowser = () => killMatching(`--remote-debugging-port=${CDP_PORT}`);
 
 async function stopAll(mode) {
   process.stdout.write(`${c.dim}Stopping server...${c.reset}`);
