@@ -25,7 +25,7 @@
       <td align="center" width="140">
         <img src="./assets/claude-color.svg" width="28" height="28" alt="Claude" /><br />
         <strong>Claude</strong><br />
-        <sub>wip</sub>
+        <sub>live</sub>
       </td>
     </tr>
   </table>
@@ -37,13 +37,13 @@
 
 LLM providers give you their best models for free through a chat tab. Want the same models via API? That costs money. tempLLM bridges the gap.
 
-It connects to your browser session via **Chrome DevTools Protocol**, watches the chat, and exposes it as a local REST API. Any language, any framework, any project, if it can hit `localhost`, it can talk to your LLM.
+It connects to your browser session via **Chrome DevTools Protocol**, types your prompt into the chat, reads the answer back as markdown, and exposes it as a local REST API. Any language, any framework, any project, if it can hit `localhost`, it can talk to your LLM.
 
 ```
-your app  →  POST localhost:8000/ask  →  templlm  →  CDP  →  browser  →  LLM  →  response
+your app  →  POST localhost:8000/ask  →  templlm  →  CDP  →  browser  →  ChatGPT / Claude  →  response
 ```
 
-No API key. No billing page. No rate limits. Just a server you own, talking to a browser you own, using a session you already have.
+No API key. No billing page. Just a server you own, talking to a browser you own, using a session you already have. Your account's normal usage limits still apply.
 
 > [!WARNING]
 > tempLLM is built to explore browser automation via Playwright and CDP. **Educational and experimental use only.** Not affiliated with or endorsed by OpenAI or Anthropic. Users are responsible for complying with each platform's Terms of Service.
@@ -57,7 +57,7 @@ npm install -g templlm
 templlm init
 ```
 
-That's it. The server starts automatically the first time you use it.
+The wizard asks which site to use (**ChatGPT** or **Claude**), opens a Chrome window, and waits while you log in once. After that the server starts automatically the first time you use it.
 
 ---
 
@@ -143,10 +143,21 @@ const res = await fetch("http://localhost:8000/ask/stream", {
   body: JSON.stringify({ prompt: "write me a sorting algorithm" })
 });
 
+let event = "", buf = "";
 for await (const chunk of res.body) {
-  process.stdout.write(new TextDecoder().decode(chunk));
+  buf += new TextDecoder().decode(chunk);
+  const lines = buf.split("\n");
+  buf = lines.pop();
+  for (const line of lines) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:") && event === "message") {
+      process.stdout.write(JSON.parse(line.slice(5)).delta);
+    }
+  }
 }
 ```
+
+Each `data:` line is JSON, see [streaming format](#streaming-format).
 
 </details>
 
@@ -171,20 +182,55 @@ curl -X POST http://localhost:8000/ask \
 | `POST` | `/ask` | full response as JSON |
 | `POST` | `/ask/stream` | streaming response via SSE |
 | `GET` | `/health` | server + browser status |
-| `POST` | `/screenshot` | debug screenshot |
-| `POST` | `/session/invalidate` | clear saved session |
 
 > interactive docs → `http://localhost:8000/docs`
+
+**Request body** (both `/ask` endpoints):
+
+| Field | Type | Default | Meaning |
+|-------|------|---------|---------|
+| `prompt` | string | required | 1 to 100,000 characters |
+| `new_chat` | bool | `false` | `true` starts a fresh chat; `false` continues the current one |
+
+**`/ask` response:** `{"status": "ok", "response": "..."}`, or `{"status": "error", "error": "..."}`.
+
+**`/health` response:** `status` (`ok` / `degraded`), `browser_alive`, `headless`, `session_exists`.
+
+### streaming format
+
+`/ask/stream` sends Server-Sent Events. Every `data:` line is one JSON object:
+
+| Event | Data | When |
+|-------|------|------|
+| `start` | `{"status": "started"}` | prompt accepted |
+| `message` | `{"delta": "..."}` | next piece of the answer, append it as-is |
+| `done` | `{"full_response": "..."}` | answer finished, the full text |
+| `error` | `{"error": "..."}` | something failed |
+
+Pieces arrive **a paragraph or block at a time**, not word by word. The chat sites re-render their page while they type, so templlm only sends a block once it has stopped changing.
+
+### answers are markdown
+
+templlm turns the page back into plain markdown: headings keep their `#`, lists keep their `1.` / `-` markers, inline code keeps its backticks, and code blocks come back fenced with their language (` ```python `). Bold and italics come through as plain text, and code-block buttons (Copy, Run) are dropped.
+
+### security
+
+The API has **no authentication**: anything that can reach it can use your logged-in chat account. So by default:
+
+- the server listens on `127.0.0.1` only, so other machines on your network can't reach it
+- there is no CORS, so web pages you visit can't call it from your browser
+
+Call it from scripts, servers and apps on the same machine. A web frontend on another origin won't be able to use it.
 
 ---
 
 ## CLI reference
 
 ```
-templlm init              first-time setup wizard
-templlm setup             re-login (session expired)
+templlm init              setup wizard: pick ChatGPT or Claude, connection mode, log in
+templlm setup             same as init (re-login when the session expired)
 templlm status            check server — start or stop
-templlm stop              kill background server
+templlm stop              stop the server (and templlm's Chrome in mode A)
 templlm logs              tail the server log
 templlm "prompt"          one-shot prompt (fresh chat)
 templlm                   interactive REPL (context retained)
@@ -198,20 +244,36 @@ templlm --help            all commands
 
 ### mode A — CDP *(recommended)*
 
-Attaches to a running Chrome instance via **Chrome DevTools Protocol** on `--remote-debugging-port=9222`. Playwright connects over WebSocket — no new process, just your existing browser.
+Uses your installed Google Chrome over **Chrome DevTools Protocol** on `--remote-debugging-port=9222`. templlm starts Chrome with its own profile (`chrome-cdp-profile` in your OS temp folder), separate from your everyday one. You log in to ChatGPT and/or Claude once in that window.
 
-`templlm init` launches Chrome with the right flags automatically. Log in once, session is saved.
+templlm opens its own tab in that window and never touches your other tabs. `templlm stop` closes the server and that Chrome.
 
-→ works with your real logged-in accounts
-→ session persists across restarts
-→ fastest and most stable
+→ a real Chrome with real logins, so the most reliable
+→ the login stays in that profile across restarts (unless your OS clears its temp folder)
+→ log in to both sites there if you want to switch between them
 
 ### mode B — headless
 
 Playwright spawns its own Chromium in the background. No Chrome install required.
 
 → good for servers or CI
-→ unauthenticated unless you supply `session.json`
+→ never logs in by itself: it needs a valid `session.json` (Playwright storage state) for the site, or it refuses to start
+
+---
+
+## switching between ChatGPT and Claude
+
+One server talks to one site at a time, set by `PROVIDER` in `.env`:
+
+```bash
+templlm init          # pick the other site, or edit PROVIDER=claude / PROVIDER=chatgpt in .env
+templlm stop          # only needed after editing .env by hand; init stops it for you
+templlm "hello"       # the next prompt restarts the server on the new site
+```
+
+Make sure you're logged in to that site in templlm's Chrome window (mode A) first.
+
+**When a site changes its page**, the selectors to update are in the `PROVIDERS` table at the top of `app/browser.py`, one entry per site.
 
 ---
 
@@ -220,13 +282,16 @@ Playwright spawns its own Chromium in the background. No Chrome install required
 `templlm init` writes this automatically. Edit if needed:
 
 ```dotenv
+PROVIDER=chatgpt                # chatgpt | claude (one per server; `templlm stop` after changing)
 CDP_URL=http://localhost:9222   # blank = headless mode
 HEADLESS=false                  # show/hide browser in headless mode
 SESSION_FILE=./session.json
-RESPONSE_TIMEOUT=120
-HOST=0.0.0.0
+RESPONSE_TIMEOUT=120            # seconds to wait for one answer
+HOST=127.0.0.1                  # keep local: the API has no auth
 PORT=8000
 ```
+
+`HOST` and `PORT` only apply when you run the server yourself (`python run.py`). The `templlm` CLI always uses `127.0.0.1:8000`.
 
 ---
 
