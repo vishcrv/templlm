@@ -110,11 +110,12 @@ import requests
 
 API = "http://localhost:8000"
 
-r = requests.post(f"{API}/claude/ask", json={"prompt": "summarise this in 3 bullet points: ..."}).json()
+r = requests.post(f"{API}/claude/ask", json={"prompt": "summarise this in 3 bullet points: ...",
+                                              "session": "my-app"}).json()
 print(r["response"])
 
-# continue that same chat later, even if other projects used Claude in between
-r = requests.post(f"{API}/claude/ask", json={"prompt": "now make it 1 bullet", "chat_id": r["chat_id"]}).json()
+# later (even after a restart, or other projects using Claude): same session, same chat
+r = requests.post(f"{API}/claude/ask", json={"prompt": "now make it 1 bullet", "session": "my-app"}).json()
 ```
 
 </details>
@@ -188,6 +189,8 @@ curl http://localhost:8000/usage
 | `POST` | `/chatgpt/ask/stream` · `/claude/ask/stream` | ask that site, streamed via SSE |
 | `POST` | `/ask` · `/ask/stream` | ask the site in `provider`, or your default site |
 | `GET` | `/usage` · `/chatgpt/usage` · `/claude/usage` | account limits ([below](#account-limits)); `?refresh=true` fetches them now |
+| `GET` | `/sessions` | named sessions and the chat each remembers per site ([below](#sessions)) |
+| `DELETE` | `/sessions/{name}` | forget a session (its chats stay in your accounts) |
 | `GET` | `/health` | server + browser status; `?check_login=true` also checks each site's login |
 
 > interactive docs → `http://localhost:8000/docs`
@@ -197,11 +200,22 @@ curl http://localhost:8000/usage
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
 | `prompt` | string | required | 1 to 100,000 characters |
-| `chat_id` | string | none | continue this chat (the `chat_id` from an earlier answer); wins over `new_chat` |
-| `new_chat` | bool | `false` | `true` starts a fresh chat; `false` continues whatever chat that site's tab is on |
+| `session` | string | none | named session: continue that session's chat on this site, or start it ([below](#sessions)) |
+| `chat_id` | string | none | continue this exact chat (the `chat_id` from an earlier answer); wins over `session` and `new_chat` |
+| `new_chat` | bool | `false` | `true` starts a fresh chat (within a `session`: restarts that session's chat on this site) |
 | `provider` | `chatgpt` / `claude` | default site | only for `/ask` and `/ask/stream` |
 
-> Several projects sharing one site? Send `chat_id` (or `new_chat: true`). Without either, you continue the tab's current chat, which may be another project's.
+> **Projects sharing a site: use a `session`.** Without `session`, `chat_id` or `new_chat`, you continue whatever chat that site's tab is on, which may be another project's.
+
+### sessions
+
+A session is a name, such as `"my-app"`, that remembers **one chat per site**. Ask with it and templlm continues that session's ChatGPT or Claude chat. If the session has no chat on that site yet, templlm starts one and remembers it. Your project never has to track a `chat_id`, and its context never mixes with another project's.
+
+- Survives server restarts, `templlm init`, and closing the terminal. Sessions are saved in `~/.templlm/sessions/<name>.json`.
+- ChatGPT and Claude stay **separate conversations**: the session holds a chat on each, and neither sees the other's.
+- If a remembered chat was deleted on the site, the next ask starts a new one and remembers that.
+- Names: letters, digits, `_ . -`, up to 64 characters.
+- CLI: `templlm -s my-app -c "…"`, or `templlm -s my-app` for a chat session tied to it (`/session <name>` switches inside it). `templlm sessions` lists them; `templlm sessions forget <name>` removes one.
 
 **`ask` response:** `{"status": "ok", "provider": "claude", "chat_id": "...", "response": "..."}`, or `{"status": "error", "provider": "...", "error": "..."}`. Unknown sites and malformed `chat_id`s get a `422`.
 
@@ -262,11 +276,13 @@ Call it from scripts, servers and apps on the same machine. A web frontend on an
 templlm "prompt"          ask your default site (fresh chat)
 templlm -c "prompt"       ask Claude   (--claude)
 templlm -g "prompt"       ask ChatGPT  (--gpt)
+templlm -s my-app "…"     continue a named session's chat (works with -c / -g, or no prompt for a chat)
 templlm -- "-x prompt"    a prompt that starts with "-"
 templlm                   interactive chat: /gpt /claude /new /usage /exit
 templlm init              setup wizard: Chrome, logins, default site (also: setup)
 templlm use <site>        set the default site: chatgpt | claude
 templlm usage             account limits for both sites (-r / --refresh to fetch now)
+templlm sessions          named sessions (sessions forget <name>)
 templlm status            check server — start or stop
 templlm stop              stop the server and templlm's Chrome
 templlm logs              follow the server log

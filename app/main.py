@@ -16,6 +16,7 @@ from app.config import (
     PROVIDER,
 )
 from app.browser import ChatBrowser, PROVIDERS
+from app.sessions import Sessions
 from app.routes.ask import router as ask_router
 
 logging.basicConfig(
@@ -39,7 +40,8 @@ async def lifespan(app: FastAPI):
         cdp_url=CDP_URL,
     )
     await browser.start()
-    app.state.browser = browser
+    app.state.browser  = browser
+    app.state.sessions = Sessions(HOME / "sessions")
     logger.info("Browser ready")
     yield
     logger.info("Shutting down browser")

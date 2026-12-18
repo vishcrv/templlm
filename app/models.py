@@ -28,6 +28,10 @@ class AskRequest(BaseModel):
     provider: Optional[Provider] = Field(
         None, description="Site for /ask and /ask/stream; default is PROVIDER in ~/.templlm/.env",
     )
+    session: Optional[str] = Field(
+        None, pattern=r"^[A-Za-z0-9_][\w.-]{0,63}$",
+        description="Named session: continue this session's chat on the site (new_chat restarts it)",
+    )
 
 
 class AskResponse(BaseModel):
@@ -35,6 +39,7 @@ class AskResponse(BaseModel):
         ..., description="'ok' on success, 'error' on failure",
     )
     provider: Optional[Provider] = Field(None, description="Site that answered")
+    session: Optional[str] = Field(None, description="Session the chat is remembered under")
     chat_id: Optional[str] = Field(
         None, description="Chat the answer is in; send it back to continue that chat",
     )

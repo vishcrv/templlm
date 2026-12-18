@@ -2,6 +2,7 @@
 "use strict";
 
 const fs       = require("fs");
+const path     = require("path");
 const readline = require("readline");
 const { parseArgs } = require("util");
 const { c, I, SITES, siteTag, spinner, width } = require("../scripts/ui");
@@ -41,6 +42,38 @@ async function ensureBackend() {
 // ── Usage data ────────────────────────────────────────────────────────────────
 
 const readUsage = () => { try { return JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch { return {}; } };
+
+// Named sessions, read straight from ~/.templlm/sessions (no server needed)
+const SESSIONS_DIR = path.join(HOME, "sessions");
+function readSessions() {
+  const out = {};
+  try {
+    for (const f of fs.readdirSync(SESSIONS_DIR)) {
+      if (f.endsWith(".json")) try { out[f.slice(0, -5)] = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, f), "utf8")); } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+function sessionsCmd(sub, name) {
+  if (sub === "forget" || sub === "rm") {
+    if (!name || !fs.existsSync(path.join(SESSIONS_DIR, `${name}.json`))) { fail(`no session named ${name || "?"}`); process.exit(2); }
+    fs.unlinkSync(path.join(SESSIONS_DIR, `${name}.json`));
+    console.log(`${c.green}${I.ok}${c.reset} forgot ${c.lavender}◆ ${name}${c.reset}  ${c.dim}(its chats stay in your accounts)${c.reset}`);
+    return;
+  }
+  const all = Object.entries(readSessions()).sort(([, a], [, b]) => (b.updated_at || "").localeCompare(a.updated_at || ""));
+  if (!all.length) {
+    console.log(`\n  ${c.dim}No sessions yet. Start one:${c.reset}  ${c.text}templlm -s my-app${c.reset}  ${c.dim}or "session": "my-app" in the API${c.reset}\n`);
+    return;
+  }
+  console.log();
+  for (const [n, s] of all) {
+    const sites = Object.keys(s.chats || {}).map(k => SITES[k] ? `${SITES[k].color}${SITES[k].name}${c.reset}` : k).join(`${c.dim}, ${c.reset}`);
+    console.log(`  ${c.lavender}◆ ${n.padEnd(20)}${c.reset} ${sites}  ${c.dim}${fmtAgo(s.updated_at)}${c.reset}`);
+  }
+  console.log(`\n  ${c.dim}continue one: templlm -s <name>  ·  forget one: templlm sessions forget <name>${c.reset}\n`);
+}
 
 const LABELS = {
   "5h": "5-hour window", "7d": "weekly", reason: "thinking", image_gen: "images",
@@ -152,7 +185,8 @@ async function streamResponse(site, prompt, extra) {
   r.end();
   if (TTY) {
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
-    const bits = [siteTag(site) + c.dim, `${secs}s`, quotaHint(site)].filter(Boolean);
+    const bits = [siteTag(site) + c.dim, extra.session && `${c.lavender}◆ ${extra.session}${c.reset}${c.dim}`,
+                  `${secs}s`, quotaHint(site)].filter(Boolean);
     process.stdout.write(`\n  ${c.dim}${bits.join(` ${c.surface}·${c.reset}${c.dim} `)}${c.reset}\n`);
   } else {
     process.stdout.write("\n");
@@ -162,20 +196,28 @@ async function streamResponse(site, prompt, extra) {
 
 // ── Interactive REPL ──────────────────────────────────────────────────────────
 
-const REPL_CMDS = [["/gpt", "ChatGPT"], ["/claude", "Claude"], ["/new", "fresh chat"], ["/usage", "limits"], ["/exit", "leave"]];
+const REPL_CMDS = [["/gpt", "ChatGPT"], ["/claude", "Claude"], ["/new", "fresh chat"], ["/session", "name it"],
+                   ["/usage", "limits"], ["/exit", "leave"]];
 const replHelp  = () => REPL_CMDS.map(([k, v]) => `${c.mauve}${k}${c.reset} ${c.dim}${v}${c.reset}`).join(`${c.surface}  ·  ${c.reset}`);
+const SESSION_RE = /^[A-Za-z0-9_][\w.-]{0,63}$/;   // same rule as the API
 
-async function repl(startSite) {
+async function repl(startSite, startSession) {
   let site    = startSite;
-  const chats = {};   // site → chat_id, so this session never continues another project's chat
+  let session = startSession || null;
+  // Unnamed: this run's chat per site (never another project's chat).
+  // Named: the server remembers the chats; `fresh` makes the next message start one anew.
+  let chats   = {};
+  const fresh = {};
 
   const rule = `${c.surface}${"─".repeat(Math.min(width() - 2, 60))}${c.reset}`;
-  console.log(`\n  ${c.bold}${c.mauve}templlm${c.reset}  ${c.dim}v${version} · talking to${c.reset} ${siteTag(site)}`);
+  const sessionTag = () => session ? `  ${c.lavender}◆ ${session}${c.reset}` : "";
+  console.log(`\n  ${c.bold}${c.mauve}templlm${c.reset}  ${c.dim}v${version} · talking to${c.reset} ${siteTag(site)}${sessionTag()}`);
   console.log(`  ${replHelp()}`);
   console.log(`  ${rule}\n`);
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const setPrompt = () => rl.setPrompt(`${SITES[site].color}${c.bold}${site} ${I.prompt}${c.reset} `);
+  const setPrompt = () => rl.setPrompt(
+    `${session ? `${c.lavender}${session}${c.reset} ` : ""}${SITES[site].color}${c.bold}${site} ${I.prompt}${c.reset} `);
   setPrompt();
   rl.prompt();
 
@@ -190,17 +232,43 @@ async function repl(startSite) {
     if (cmd === "/exit" || cmd === "exit" || cmd === "quit") { rl.close(); return; }
     if (cmd.startsWith("/") && ALIAS[cmd.slice(1)]) {
       site = ALIAS[cmd.slice(1)];
-      console.log(`  ${c.dim}${I.prompt}${c.reset} ${siteTag(site)}${c.dim}${chats[site] ? "  continuing your chat" : ""}${c.reset}`);
+      const cont = session ? readSessions()[session]?.chats?.[site] : chats[site];
+      console.log(`  ${c.dim}${I.prompt}${c.reset} ${siteTag(site)}${c.dim}${cont && !fresh[site] ? "  continuing your chat" : ""}${c.reset}`);
       setPrompt(); rl.prompt(); return;
     }
-    if (cmd === "/new")  { chats[site] = null; console.log(`  ${c.dim}${I.prompt} new ${SITES[site].name} chat${c.reset}`); rl.prompt(); return; }
+    if (cmd === "/new") {
+      if (session) fresh[site] = true; else chats[site] = null;
+      console.log(`  ${c.dim}${I.prompt} new ${SITES[site].name} chat${session ? ` in ◆ ${session}` : ""}${c.reset}`);
+      rl.prompt(); return;
+    }
+    if (cmd === "/session" || cmd.startsWith("/session ")) {
+      const name = input.slice(8).trim();
+      if (!name) {
+        console.log(`  ${c.dim}${session ? `session ◆ ${session}` : "no named session"} · /session <name> to use one · /session off${c.reset}`);
+      } else if (name.toLowerCase() === "off") {
+        session = null; chats = {};
+        console.log(`  ${c.dim}${I.prompt} unnamed chat (not remembered after you exit)${c.reset}`);
+      } else if (!SESSION_RE.test(name)) {
+        console.log(`  ${c.yellow}${I.warn} session names: letters, digits, _ . - (up to 64)${c.reset}`);
+      } else {
+        session = name;
+        const known = readSessions()[name];
+        console.log(`  ${c.dim}${I.prompt}${c.reset} ${c.lavender}◆ ${name}${c.reset}  ${c.dim}${known
+          ? `continuing: ${Object.keys(known.chats).map(k => SITES[k]?.name || k).join(", ")}`
+          : "new session; its chats are remembered"}${c.reset}`);
+      }
+      setPrompt(); rl.prompt(); return;
+    }
     if (cmd === "/help") { console.log(`  ${replHelp()}`); rl.prompt(); return; }
     if (cmd === "/usage") { printUsage(readUsage()); rl.prompt(); return; }
     if (/^\/\w+$/.test(cmd)) { console.log(`  ${c.yellow}${I.warn} unknown command ${input}${c.reset}  ${replHelp()}`); rl.prompt(); return; }
 
     try {
-      const done = await streamResponse(site, input, chats[site] ? { chat_id: chats[site] } : { new_chat: true });
-      if (done.chat_id) chats[site] = done.chat_id;
+      const extra = session ? { session, ...(fresh[site] && { new_chat: true }) }
+                  : chats[site] ? { chat_id: chats[site] } : { new_chat: true };
+      const done = await streamResponse(site, input, extra);
+      if (session) fresh[site] = false;
+      else if (done.chat_id) chats[site] = done.chat_id;
     } catch (err) {
       fail(err.message);
     }
@@ -225,11 +293,13 @@ ${head("Ask")}
 ${row('templlm "question"', "your default site, new chat")}
 ${row('templlm -c "question"', "Claude")}
 ${row('templlm -g "question"', "ChatGPT")}
-${row("templlm", "chat; inside it: /gpt /claude /new /usage /exit")}
+${row("templlm", "chat; inside it: /gpt /claude /new /session /usage /exit")}
+${row('templlm -s my-app …', "named session: continue its chats (with a prompt, -c, -g, or chat)")}
 ${head("Manage")}
 ${row("templlm init", "setup: Chrome, logins, default site")}
 ${row("templlm use <site>", "default site: chatgpt | claude")}
 ${row("templlm usage", "account limits  (-r to fetch fresh)")}
+${row("templlm sessions", "named sessions  (sessions forget <name>)")}
 ${row("templlm status", "is it running? start or stop it")}
 ${row("templlm stop", "stop the server and templlm's Chrome")}
 ${row("templlm logs", "follow the server log")}
@@ -299,6 +369,7 @@ try {
       gpt:     { type: "boolean", short: "g" },
       chatgpt: { type: "boolean" },
       refresh: { type: "boolean", short: "r" },
+      session: { type: "string",  short: "s" },
       help:    { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -320,6 +391,10 @@ if (opt.claude && (opt.gpt || opt.chatgpt)) {
   process.exit(2);
 }
 const site = opt.claude ? "claude" : opt.gpt || opt.chatgpt ? "chatgpt" : ALIAS[readEnv().PROVIDER] || "chatgpt";
+if (opt.session != null && !SESSION_RE.test(opt.session)) {
+  fail("session names: letters, digits, _ . - (up to 64, not starting with . or -)");
+  process.exit(2);
+}
 
 const commands = {
   init:   () => require("../scripts/init.js"),
@@ -328,6 +403,7 @@ const commands = {
   stop:   async () => { await require("../scripts/status").stopAll(getMode()); process.exit(0); },
   logs:   () => tailLogs(),
   usage:  () => usage(opt.refresh),
+  sessions: () => sessionsCmd(rest[0], rest[1]),
   use:    () => {
     const s = ALIAS[(rest[0] || "").toLowerCase()];
     if (!s) { fail("usage: templlm use chatgpt|claude"); process.exit(2); }
@@ -359,8 +435,8 @@ const commands = {
     }
     await ensureBackend();
     const prompt = words.join(" ");
-    if (prompt) await streamResponse(site, prompt, { new_chat: true });
-    else        await repl(site);
+    if (prompt) await streamResponse(site, prompt, opt.session ? { session: opt.session } : { new_chat: true });
+    else        await repl(site, opt.session);
   } catch (err) {
     fail(err.message);
     process.exit(1);
