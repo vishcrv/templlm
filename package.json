@@ -1,7 +1,7 @@
 {
   "name": "templlm",
   "version": "1.1.0",
-  "description": "ChatGPT and Claude from your terminal and a local REST API, through your own logged-in browser",
+  "description": "ChatGPT and Claude CLI + local REST API with no API key: use your logged-in chatgpt.com and claude.ai from the terminal and from code",
   "author": "vishcrv",
   "license": "MIT",
   "repository": {
@@ -30,12 +30,25 @@
     "node": ">=18.3"
   },
   "keywords": [
-    "llm",
     "chatgpt",
     "claude",
-    "cli",
-    "playwright",
+    "chatgpt-cli",
+    "claude-cli",
+    "chatgpt-api",
+    "claude-api",
+    "no-api-key",
+    "llm",
+    "llm-cli",
+    "ai-cli",
     "terminal",
+    "cli",
+    "openai",
+    "anthropic",
+    "rest-api",
+    "sse",
+    "playwright",
+    "chrome-devtools-protocol",
+    "local-llm-api",
     "ai"
   ]
 }
