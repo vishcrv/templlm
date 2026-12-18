@@ -57,7 +57,7 @@ npm install -g templlm
 templlm init
 ```
 
-The wizard asks which site to use (**ChatGPT** or **Claude**), opens a Chrome window, and waits while you log in once. After that the server starts automatically the first time you use it.
+The wizard installs what it needs, opens one Chrome window with **ChatGPT** and **Claude** tabs, waits while you log in to one or both, then checks each login and sets your default site. After that the server starts automatically the first time you use it, from any folder.
 
 ---
 
@@ -66,12 +66,13 @@ The wizard asks which site to use (**ChatGPT** or **Claude**), opens a Chrome wi
 No code needed. Use it straight from your terminal.
 
 ```bash
-templlm "what's the difference between Promise.all and Promise.allSettled?"
-templlm "write a debounce function in TypeScript with proper types"
-templlm "explain what EXPLAIN ANALYZE does in Postgres"
+templlm "what's the difference between Promise.all and Promise.allSettled?"   # your default site
+templlm -c "write a debounce function in TypeScript with proper types"         # Claude
+templlm -g "explain what EXPLAIN ANALYZE does in Postgres"                    # ChatGPT
+templlm usage                                                                  # account limits for both
 ```
 
-**Interactive session** — context retained across messages:
+**Interactive session**: context is kept across messages. `/claude` and `/gpt` switch sites mid-session, and each site keeps its own chat, so switching back continues where you were. `/new` starts a fresh chat, `/usage` shows limits.
 
 ```bash
 $ templlm
@@ -98,7 +99,7 @@ llm  ›  Fine for simple cases. For anything serious, use React Query or SWR.
 
 ## API usage
 
-Once the server is running, any project can talk to it.
+Once the server is running, any project can talk to it. Each site has its own endpoints, and **ChatGPT and Claude answer in parallel**, so two projects can use the two sites at the same time. Requests to the *same* site wait their turn, because each site has one chat tab.
 
 <details>
 <summary><b>Python</b></summary>
@@ -107,11 +108,13 @@ Once the server is running, any project can talk to it.
 ```python
 import requests
 
-response = requests.post("http://localhost:8000/ask", json={
-    "prompt": "summarise this in 3 bullet points: ..."
-})
+API = "http://localhost:8000"
 
-print(response.json()["response"])
+r = requests.post(f"{API}/claude/ask", json={"prompt": "summarise this in 3 bullet points: ..."}).json()
+print(r["response"])
+
+# continue that same chat later, even if other projects used Claude in between
+r = requests.post(f"{API}/claude/ask", json={"prompt": "now make it 1 bullet", "chat_id": r["chat_id"]}).json()
 ```
 
 </details>
@@ -121,13 +124,13 @@ print(response.json()["response"])
 <br />
 
 ```javascript
-const res = await fetch("http://localhost:8000/ask", {
+const res = await fetch("http://localhost:8000/chatgpt/ask", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ prompt: "refactor this function: ..." })
 });
 
-const { response } = await res.json();
+const { response, chat_id } = await res.json();
 ```
 
 </details>
@@ -137,7 +140,7 @@ const { response } = await res.json();
 <br />
 
 ```javascript
-const res = await fetch("http://localhost:8000/ask/stream", {
+const res = await fetch("http://localhost:8000/claude/ask/stream", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ prompt: "write me a sorting algorithm" })
@@ -166,9 +169,11 @@ Each `data:` line is JSON, see [streaming format](#streaming-format).
 <br />
 
 ```bash
-curl -X POST http://localhost:8000/ask \
+curl -X POST http://localhost:8000/chatgpt/ask \
   -H "Content-Type: application/json" \
   -d '{"prompt": "give me a bubble sort in Python"}'
+
+curl http://localhost:8000/usage
 ```
 
 </details>
@@ -179,22 +184,28 @@ curl -X POST http://localhost:8000/ask \
 
 | Method | Endpoint | What it does |
 |--------|----------|--------------|
-| `POST` | `/ask` | full response as JSON |
-| `POST` | `/ask/stream` | streaming response via SSE |
-| `GET` | `/health` | server + browser status |
+| `POST` | `/chatgpt/ask` · `/claude/ask` | ask that site, full response as JSON |
+| `POST` | `/chatgpt/ask/stream` · `/claude/ask/stream` | ask that site, streamed via SSE |
+| `POST` | `/ask` · `/ask/stream` | ask the site in `provider`, or your default site |
+| `GET` | `/usage` · `/chatgpt/usage` · `/claude/usage` | account limits ([below](#account-limits)); `?refresh=true` fetches them now |
+| `GET` | `/health` | server + browser status; `?check_login=true` also checks each site's login |
 
 > interactive docs → `http://localhost:8000/docs`
 
-**Request body** (both `/ask` endpoints):
+**Request body** (every `ask` endpoint):
 
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
 | `prompt` | string | required | 1 to 100,000 characters |
-| `new_chat` | bool | `false` | `true` starts a fresh chat; `false` continues the current one |
+| `chat_id` | string | none | continue this chat (the `chat_id` from an earlier answer); wins over `new_chat` |
+| `new_chat` | bool | `false` | `true` starts a fresh chat; `false` continues whatever chat that site's tab is on |
+| `provider` | `chatgpt` / `claude` | default site | only for `/ask` and `/ask/stream` |
 
-**`/ask` response:** `{"status": "ok", "response": "..."}`, or `{"status": "error", "error": "..."}`.
+> Several projects sharing one site? Send `chat_id` (or `new_chat: true`). Without either, you continue the tab's current chat, which may be another project's.
 
-**`/health` response:** `status` (`ok` / `degraded`), `browser_alive`, `headless`, `session_exists`.
+**`ask` response:** `{"status": "ok", "provider": "claude", "chat_id": "...", "response": "..."}`, or `{"status": "error", "provider": "...", "error": "..."}`. Unknown sites and malformed `chat_id`s get a `422`.
+
+**`/health` response:** `status` (`ok` / `degraded`), `browser_alive`, `default_provider`, `headless`, `session_exists`, and `sites.<site>.tab_open` (plus `logged_in` / `error` with `?check_login=true`).
 
 ### streaming format
 
@@ -202,9 +213,9 @@ curl -X POST http://localhost:8000/ask \
 
 | Event | Data | When |
 |-------|------|------|
-| `start` | `{"status": "started"}` | prompt accepted |
+| `start` | `{"status": "started", "provider": "..."}` | prompt accepted |
 | `message` | `{"delta": "..."}` | next piece of the answer, append it as-is |
-| `done` | `{"full_response": "..."}` | answer finished, the full text |
+| `done` | `{"full_response": "...", "provider": "...", "chat_id": "..."}` | answer finished, the full text |
 | `error` | `{"error": "..."}` | something failed |
 
 Pieces arrive **a paragraph or block at a time**, not word by word. The chat sites re-render their page while they type, so templlm only sends a block once it has stopped changing.
@@ -212,6 +223,27 @@ Pieces arrive **a paragraph or block at a time**, not word by word. The chat sit
 ### answers are markdown
 
 templlm turns the page back into plain markdown: headings keep their `#`, lists keep their `1.` / `-` markers, inline code keeps its backticks, and code blocks come back fenced with their language (` ```python `). Bold and italics come through as plain text, and code-block buttons (Copy, Run) are dropped.
+
+### account limits
+
+templlm reads your **real account quota** from the sites' own responses, the same data their apps use. It doesn't count anything itself.
+
+| Site | What you get | Where it comes from |
+|------|--------------|---------------------|
+| Claude | 5-hour and 7-day windows: % used, reset time, status (`within_limit`, …) | the `message_limit` event in every Claude reply; the org usage API on paid plans |
+| ChatGPT | plan; per-feature quotas left (`reason`, `image_gen`, `deep_research`, `file_upload`, …) with reset times; model limits when they apply; Codex window | `conversation/init` and `wham/usage`, which chatgpt.com loads itself |
+
+```
+$ templlm usage
+ChatGPT  plan: free · updated just now
+  reason                             44 left  resets in 4h 16m
+  image_gen                          19 left  resets in 23h 59m
+Claude  within_limit · updated just now
+  5h                   █░░░░░░░░░     9% used  resets in 4h 17m
+  7d                   ░░░░░░░░░░     1% used  resets in 1d 20h
+```
+
+Limits update whenever you use a site, and are saved to `~/.templlm/usage.json`. `templlm usage` reads that file instantly. `templlm usage --refresh` (or `GET /usage?refresh=true`) fetches them now in a separate tab, without touching a running chat. Claude only reports its windows inside replies, so on a free plan its numbers update after each prompt. These come from the sites' internal responses, so they may change without notice.
 
 ### security
 
@@ -227,13 +259,17 @@ Call it from scripts, servers and apps on the same machine. A web frontend on an
 ## CLI reference
 
 ```
-templlm init              setup wizard: pick ChatGPT or Claude, connection mode, log in
-templlm setup             same as init (re-login when the session expired)
+templlm "prompt"          ask your default site (fresh chat)
+templlm -c "prompt"       ask Claude   (--claude)
+templlm -g "prompt"       ask ChatGPT  (--gpt)
+templlm -- "-x prompt"    a prompt that starts with "-"
+templlm                   interactive chat: /gpt /claude /new /usage /exit
+templlm init              setup wizard: Chrome, logins, default site (also: setup)
+templlm use <site>        set the default site: chatgpt | claude
+templlm usage             account limits for both sites (-r / --refresh to fetch now)
 templlm status            check server — start or stop
-templlm stop              stop the server (and templlm's Chrome in mode A)
-templlm logs              tail the server log
-templlm "prompt"          one-shot prompt (fresh chat)
-templlm                   interactive REPL (context retained)
+templlm stop              stop the server and templlm's Chrome
+templlm logs              follow the server log
 templlm --version         print version
 templlm --help            all commands
 ```
@@ -244,34 +280,31 @@ templlm --help            all commands
 
 ### mode A — CDP *(recommended)*
 
-Uses your installed Google Chrome over **Chrome DevTools Protocol** on `--remote-debugging-port=9222`. templlm starts Chrome with its own profile (`chrome-cdp-profile` in your OS temp folder), separate from your everyday one. You log in to ChatGPT and/or Claude once in that window.
+Uses your installed Google Chrome over **Chrome DevTools Protocol** on `--remote-debugging-port=9222`. templlm starts Chrome with its own profile (`~/.templlm/chrome-profile`), separate from your everyday one. You log in to ChatGPT and/or Claude once in that window.
 
-templlm opens its own tab in that window and never touches your other tabs. `templlm stop` closes the server and that Chrome.
+templlm opens one tab per site in that window, the first time each site is used, and never touches your other tabs. `templlm stop` closes the server and that Chrome.
 
 → a real Chrome with real logins, so the most reliable
-→ the login stays in that profile across restarts (unless your OS clears its temp folder)
-→ log in to both sites there if you want to switch between them
+→ logins stay in that profile across restarts and upgrades
+→ if a site shows a Cloudflare **"verify you are human"** check, templlm brings that tab to the front and asks you to complete it. It never clicks through it for you.
 
 ### mode B — headless
 
 Playwright spawns its own Chromium in the background. No Chrome install required.
 
 → good for servers or CI
-→ never logs in by itself: it needs a valid `session.json` (Playwright storage state) for the site, or it refuses to start
+→ never logs in by itself: it needs a valid `~/.templlm/session.json` (Playwright storage state, can hold both sites). Without one, requests to a site fail with a clear error.
 
 ---
 
 ## switching between ChatGPT and Claude
 
-One server talks to one site at a time, set by `PROVIDER` in `.env`:
+Both sites are always available, with no restart and no config change:
 
-```bash
-templlm init          # pick the other site, or edit PROVIDER=claude / PROVIDER=chatgpt in .env
-templlm stop          # only needed after editing .env by hand; init stops it for you
-templlm "hello"       # the next prompt restarts the server on the new site
-```
+- **CLI:** `-c` / `-g` per command, or `/claude` / `/gpt` inside the chat session
+- **API:** `/claude/ask` or `/chatgpt/ask`, or `"provider"` on `/ask`
 
-Make sure you're logged in to that site in templlm's Chrome window (mode A) first.
+The **default site** (plain `templlm "..."` and `/ask`) is `PROVIDER` in `~/.templlm/.env`. Change it with `templlm use claude`. The CLI picks it up immediately; `/ask` picks it up after the next server start.
 
 **When a site changes its page**, the selectors to update are in the `PROVIDERS` table at the top of `app/browser.py`, one entry per site.
 
@@ -279,13 +312,23 @@ Make sure you're logged in to that site in templlm's Chrome window (mode A) firs
 
 ## configuration
 
-`templlm init` writes this automatically. Edit if needed:
+Everything user-specific lives in **`~/.templlm`** (or `$TEMPLLM_HOME`), so `npm update -g` never wipes it:
+
+| File | What |
+|------|------|
+| `.env` | settings below; written by `templlm init` / `templlm use` |
+| `chrome-profile/` | templlm's Chrome profile with your logins |
+| `usage.json` | last known account limits |
+| `server.log` | server log (`templlm logs`) |
+| `session.json` | mode B login state (you provide it) |
+
+Upgrading from 1.0 moves your old `.env` and Chrome profile here automatically on first run.
 
 ```dotenv
-PROVIDER=chatgpt                # chatgpt | claude (one per server; `templlm stop` after changing)
-CDP_URL=http://localhost:9222   # blank = headless mode
+PROVIDER=chatgpt                # default site: chatgpt | claude
+CDP_URL=http://127.0.0.1:9222   # blank = headless mode
 HEADLESS=false                  # show/hide browser in headless mode
-SESSION_FILE=./session.json
+SESSION_FILE=~/.templlm/session.json
 RESPONSE_TIMEOUT=120            # seconds to wait for one answer
 HOST=127.0.0.1                  # keep local: the API has no auth
 PORT=8000
@@ -294,6 +337,14 @@ PORT=8000
 `HOST` and `PORT` only apply when you run the server yourself (`python run.py`). The `templlm` CLI always uses `127.0.0.1:8000`.
 
 ---
+
+## developing
+
+```bash
+git clone https://github.com/vishcrv/tempLLM && cd tempLLM
+npm link        # the global `templlm` now runs this checkout; edits apply immediately
+templlm init
+```
 
 ## installation
 
