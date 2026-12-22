@@ -17,7 +17,7 @@ const MOCHA = {
   teal:      ["#94e2d5", 96], sky:     ["#89dceb", 96], blue:     ["#89b4fa", 94],
   lavender:  ["#b4befe", 94], text:    ["#cdd6f4", 97], subtext:  ["#a6adc8", 37],
   overlay:   ["#7f849c", 90], surface: ["#45475a", 90], surface0: ["#313244", 90],
-  mantle:    ["#181825", 30], crust:   ["#11111b", 30], pink:     ["#f5c2e7", 95],
+  mantle:    ["#181825", 30], crust:   ["#11111b", 30],
 };
 
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -30,18 +30,6 @@ function sgr([hex, basic], layer = 38) {
 
 const c  = Object.fromEntries(Object.entries(MOCHA).map(([k, v]) => [k, sgr(v)]));
 const bg = Object.fromEntries(Object.entries(MOCHA).map(([k, v]) => [k, sgr(v, 48)]));
-
-// Colour each character along a left→right gradient of Mocha colours
-function gradient(text, stops = ["mauve", "pink", "blue"]) {
-  if (!truecolor) return `${c[stops[0]]}${text}${color ? "\x1b[0m" : ""}`;
-  const cols = stops.map(s => rgb(MOCHA[s][0]));
-  const n = Math.max(1, [...text].length - 1);
-  return [...text].map((ch, i) => {
-    const t = (i / n) * (cols.length - 1), k = Math.min(cols.length - 2, Math.floor(t)), f = t - k;
-    const mix = cols[k].map((v, j) => Math.round(v + (cols[k + 1][j] - v) * f));
-    return ch === " " ? ch : `\x1b[38;2;${mix.join(";")}m${ch}`;
-  }).join("") + "\x1b[0m";
-}
 Object.assign(c, {
   reset:  color ? "\x1b[0m" : "",
   bold:   color ? "\x1b[1m" : "",
@@ -94,10 +82,21 @@ async function confirm(rl, question, defaultYes = true) {
   return ans === "y" || ans === "yes";
 }
 
+// ANSI Shadow lettering, TEMP over LLM, as in the README hero: white blocks, dim box-line shadow
 const LOGO = [
-  c.bold + gradient("▀█▀ █▀▀ █▀▄▀█ █▀█ █   █   █▀▄▀█"),
-  c.bold + gradient(" █  ██▄ █ ▀ █ █▀▀ █▄▄ █▄▄ █ ▀ █"),
-];
+  "████████╗███████╗███╗   ███╗██████╗ ",
+  "╚══██╔══╝██╔════╝████╗ ████║██╔══██╗",
+  "   ██║   █████╗  ██╔████╔██║██████╔╝",
+  "   ██║   ██╔══╝  ██║╚██╔╝██║██╔═══╝ ",
+  "   ██║   ███████╗██║ ╚═╝ ██║██║     ",
+  "   ╚═╝   ╚══════╝╚═╝     ╚═╝╚═╝     ",
+  "    ██╗     ██╗     ███╗   ███╗     ",
+  "    ██║     ██║     ████╗ ████║     ",
+  "    ██║     ██║     ██╔████╔██║     ",
+  "    ██║     ██║     ██║╚██╔╝██║     ",
+  "    ███████╗███████╗██║ ╚═╝ ██║     ",
+  "    ╚══════╝╚══════╝╚═╝     ╚═╝     ",
+].map(l => l.replace(/█+|[^█ ]+/g, run => (run[0] === "█" ? c.bold + c.text : c.overlay) + run + c.reset));
 
 // ── Times & account limits (shared by `templlm usage` and the TUI) ───────────
 
@@ -164,4 +163,4 @@ function usageLines(data, indent = "") {
 }
 
 module.exports = { c, bg, I, SITES, LOGO, siteTag, color, stripAnsi, width, spinner, prompt, confirm,
-                   gradient, fmtAgo, fmtIn, pctColor, bar, quotaHint, usageLines };
+                   fmtAgo, fmtIn, pctColor, bar, quotaHint, usageLines };

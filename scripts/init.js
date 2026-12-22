@@ -39,7 +39,7 @@ async function run() {
   rl.on("close", () => process.exit(0));
   migrate();
 
-  console.log(`\n  ${LOGO[0]}\n  ${LOGO[1]}  ${c.dim}setup · ${HOME}${c.reset}`);
+  console.log(`\n${LOGO.map(l => `  ${l}`).join("\n")}\n\n  ${c.dim}setup · ${HOME}${c.reset}`);
 
   // ── 1. Python + packages (installed now so the first prompt is fast) ──
   step(1, "Python");

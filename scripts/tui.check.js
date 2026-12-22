@@ -82,7 +82,7 @@ const asks = () => calls.filter(c => c.url.endsWith("/ask/stream"));
 (async () => {
   runTui("claude", null);
   await tick();
-  has("templlm"); has("Claude"); has("Ask Claude anything"); has("commands"); has("▀█▀");
+  has("templlm"); has("Claude"); has("Ask Claude anything"); has("commands"); has("████████╗███████╗███╗   ███╗██████╗"); has("╚══════╝╚══════╝╚═╝     ╚═╝");
 
   // palette
   await type("/re");

@@ -181,11 +181,8 @@ async function runTui(startSite, startSession) {
   function welcomeLines(cols, viewH) {
     const q = quotaHint(readUsage()[site]);
     const tip = (k, d) => `${c.mauve}${k.padEnd(9)}${c.reset}${c.subtext}${d.padEnd(22)}${c.reset}`;
-    const lines = [
-      center(LOGO[0], cols),
-      center(LOGO[1], cols),
-      "",
-      center(`${c.subtext}ChatGPT & Claude in your terminal${c.reset}  ${c.dim}v${version}${c.reset}`, cols),
+    const rest = [
+      center(`${c.subtext}turn any llm chat into a rest api${c.reset}  ${c.dim}v${version}${c.reset}`, cols),
       "",
       center(`${pill(SITES[site].name, SITE_BG[site])}${session ? `  ${c.lavender}◆ ${session}${c.reset}` : ""}${q ? `  ${q}` : ""}`, cols),
       "",
@@ -194,6 +191,10 @@ async function runTui(startSite, startSession) {
       center(`${tip("/new", "fresh chat")}  ${tip("/session", "named session")}`, cols),
       center(`${tip("!cmd", `run in ${SHELL}`)}  ${tip("?", "all shortcuts")}`, cols),
     ];
+    // the full logo when the screen has room for it, else a one-line wordmark
+    const head = LOGO.length + 1 + rest.length <= viewH ? [...LOGO.map(l => center(l, cols)), ""]
+               : [center(`${c.bold}${c.text}templlm${c.reset}`, cols)];
+    const lines = [...head, ...rest];
     const top = Math.max(0, Math.floor((viewH - lines.length) / 2) - 1);
     return [...Array(top).fill(""), ...lines];
   }
