@@ -52,14 +52,14 @@ async function run() {
   const browserUp = mode === "cdp" ? await isPortOpen(CDP_PORT) : true;
   const active    = serverUp && browserUp;
 
-  console.log(`\n  ${c.bold}${c.mauve}templlm${c.reset}  ${c.dim}${mode === "cdp" ? "your Chrome (CDP)" : "headless Chromium"}${c.reset}\n`);
+  console.log(`\n  ${c.bold}${c.accent}templlm${c.reset}  ${c.dim}${mode === "cdp" ? "your Chrome (CDP)" : "headless Chromium"}${c.reset}\n`);
   row(serverUp, "server", c.text, serverUp ? `http://127.0.0.1:${PORT}` : "not running");
   if (mode === "cdp") row(browserUp, "chrome", c.text, browserUp ? `CDP :${CDP_PORT}` : "not running");
   if (serverUp) {
     try {
       const h = await api("GET", "/health");
       for (const [k, s] of Object.entries(h.sites || {})) {
-        const def = h.default_provider === k ? `  ${c.mauve}default${c.reset}` : "";
+        const def = h.default_provider === k ? `  ${c.accent}default${c.reset}` : "";
         row(s.tab_open, SITES[k].name, SITES[k].color, (s.tab_open ? "tab open" : "opens on first use") + def);
       }
     } catch {}

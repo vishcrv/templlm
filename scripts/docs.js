@@ -7,12 +7,12 @@ const { PORT } = require("./deps");
 
 function apiDocsLines() {
   const base = `http://127.0.0.1:${PORT}`;
-  const h = t => `${c.bold}${c.mauve}${t}${c.reset}`;
+  const h = t => `${c.bold}${c.accent}${t}${c.reset}`;
   const ep = (m, p, d) => `  ${c.green}${m.padEnd(7)}${c.reset}${c.text}${p.padEnd(26)}${c.reset}${c.dim}${d}${c.reset}`;
   const f = (k, d) => `  ${c.peach}${k.padEnd(14)}${c.reset}${c.dim}${d}${c.reset}`;
 
   return [
-    `${c.bold}${c.mauve}templlm REST API${c.reset}  ${c.dim}local-only · ${base} · Swagger UI: ${base}/docs${c.reset}`,
+    `${c.bold}${c.accent}templlm REST API${c.reset}  ${c.dim}local-only · ${base} · Swagger UI: ${base}/docs${c.reset}`,
     "",
     h("Core Behavior"),
     `  ${c.dim}${I.bullet} Auto new-chat:${c.reset} ${c.text}First hit without chat_id or session opens a fresh chat & returns chat_id.${c.reset}`,

@@ -350,7 +350,7 @@ templlm --version         print the version
 templlm --help            all commands
 ```
 
-In a terminal, answers are rendered with headings, bullets, highlighted inline code, boxed code blocks, a spinner while it thinks, and a footer with the time taken and your quota. The colours are Catppuccin Mocha.
+In a terminal, answers are rendered with headings, bullets, highlighted inline code, boxed code blocks, a spinner while it thinks, and a footer with the time taken and your quota. The colours are neutral greys with white and cool-blue accents, made for dark terminals.
 
 - Piped (`templlm -c "…" > notes.md`), you get plain markdown with no colours, spinner or footer.
 - `NO_COLOR=1` turns colours off and `FORCE_COLOR=1` forces them on.

@@ -180,11 +180,11 @@ async function runTui(startSite, startSession) {
 
   function welcomeLines(cols, viewH) {
     const q = quotaHint(readUsage()[site]);
-    const tip = (k, d) => `${c.mauve}${k.padEnd(9)}${c.reset}${c.subtext}${d.padEnd(22)}${c.reset}`;
+    const tip = (k, d) => `${c.accent}${k.padEnd(9)}${c.reset}${c.subtext}${d.padEnd(22)}${c.reset}`;
     const rest = [
       center(`${c.subtext}turn any llm chat into a rest api${c.reset}  ${c.dim}v${version}${c.reset}`, cols),
       "",
-      center(`${pill(SITES[site].name, SITE_BG[site])}${session ? `  ${c.lavender}◆ ${session}${c.reset}` : ""}${q ? `  ${q}` : ""}`, cols),
+      center(`${pill(SITES[site].name, SITE_BG[site])}${session ? `  ${c.cool}◆ ${session}${c.reset}` : ""}${q ? `  ${q}` : ""}`, cols),
       "",
       "",
       center(`${tip("/resume", "open a past chat")}  ${tip("/usage", "quota bars")}`, cols),
@@ -204,7 +204,7 @@ async function runTui(startSite, startSession) {
     const lines = [];
     if (it.type === "user") {
       for (const l of wrapPlain(it.text, w - 4)) {
-        lines.push(`  ${bg.surface0}${c.lavender}▌${c.reset}${bg.surface0} ${c.text}${l}${" ".repeat(Math.max(0, w - 3 - l.length))}${c.reset}`);
+        lines.push(`  ${bg.surface0}${c.cool}▌${c.reset}${bg.surface0} ${c.text}${l}${" ".repeat(Math.max(0, w - 3 - l.length))}${c.reset}`);
       }
     } else if (it.type === "assistant") {
       const s = SITES[it.provider];
@@ -213,9 +213,9 @@ async function runTui(startSite, startSession) {
         const key = `${w}|${it.text.length}`;
         if (it._key !== key) { it._key = key; it._lines = renderLines(it.text, w); }
         lines.push(...it._lines);
-        if (it.streaming) lines[lines.length - 1] += ` ${c.mauve}▍${c.reset}`;
+        if (it.streaming) lines[lines.length - 1] += ` ${c.accent}▍${c.reset}`;
       } else if (it.streaming) {
-        lines.push(`  ${c.mauve}${SPIN[spinIdx]}${c.reset} ${c.dim}thinking · ${Math.floor((Date.now() - it.at) / 1000)}s${c.reset}`);
+        lines.push(`  ${c.accent}${SPIN[spinIdx]}${c.reset} ${c.dim}thinking · ${Math.floor((Date.now() - it.at) / 1000)}s${c.reset}`);
       }
       if (it.meta) lines.push(`  ${c.dim}${it.meta}${c.reset}`);
     } else if (it.type === "bash") {
@@ -268,7 +268,7 @@ async function runTui(startSite, startSession) {
       content.push("");
       content.push(`${c.bold}${c.blue}Commands${c.reset}  ${c.dim}type / to see what each does${c.reset}`);
       for (let i = 0; i < COMMANDS.length; i += 4) {
-        content.push(COMMANDS.slice(i, i + 4).map(x => `${c.mauve}${x.cmd.padEnd(Math.floor(innerW / 4))}${c.reset}`).join(""));
+        content.push(COMMANDS.slice(i, i + 4).map(x => `${c.accent}${x.cmd.padEnd(Math.floor(innerW / 4))}${c.reset}`).join(""));
       }
       content.push("");
       content.push(`${c.dim}any key to close${c.reset}`);
@@ -278,13 +278,13 @@ async function runTui(startSite, startSession) {
       content.push(`${pill("y", bg.red)} ${c.text}delete${c.reset}     ${pill("n", bg.surface)} ${c.dim}keep it${c.reset}`);
     } else if (modal.type === "rename") {
       content.push(`${c.dim}was  ${cur().title}${c.reset}`);
-      content.push(`${c.lavender}${I.prompt}${c.reset} ${c.text}${modal.value}${c.reset}${c.mauve}▏${c.reset}`);
+      content.push(`${c.cool}${I.prompt}${c.reset} ${c.text}${modal.value}${c.reset}${c.accent}▏${c.reset}`);
       content.push("");
       content.push(`${c.dim}Enter save · Esc cancel${c.reset}`);
     } else if (modal.type === "resume") {
-      content.push(`${c.sky}⌕${c.reset} ${c.text}${modal.query}${c.reset}${c.mauve}▏${c.reset}${modal.query ? "" : `${c.dim}type to filter${c.reset}`}`);
+      content.push(`${c.sky}⌕${c.reset} ${c.text}${modal.query}${c.reset}${c.accent}▏${c.reset}${modal.query ? "" : `${c.dim}type to filter${c.reset}`}`);
       content.push(`${c.surface}${"─".repeat(innerW)}${c.reset}`);
-      if (modal.loading) content.push(`${c.mauve}${SPIN[spinIdx]}${c.reset} ${c.dim}fetching chats from ${SITES[site].name}…${c.reset}`);
+      if (modal.loading) content.push(`${c.accent}${SPIN[spinIdx]}${c.reset} ${c.dim}fetching chats from ${SITES[site].name}…${c.reset}`);
       else if (modal.error) content.push(`${c.red}${I.err} ${modal.error}${c.reset}`);
       else if (!modal.filtered.length) content.push(`${c.dim}No matching chats.${c.reset}`);
       else {
@@ -294,14 +294,14 @@ async function runTui(startSite, startSession) {
           const sel = start + i === modal.idx;
           const ago = fmtAgo(ch.updated_at);
           const t = (ch.title || "Untitled").slice(0, innerW - 12).padEnd(innerW - 12);
-          const line = `${sel ? `${c.mauve}${I.prompt} ${c.bold}${c.text}` : `  ${c.subtext}`}${t}${c.reset} ${c.dim}${ago.padStart(9)}${c.reset}`;
+          const line = `${sel ? `${c.accent}${I.prompt} ${c.bold}${c.text}` : `  ${c.subtext}`}${t}${c.reset} ${c.dim}${ago.padStart(9)}${c.reset}`;
           content.push(sel ? onBg(fitAnsi(line, innerW), bg.surface0) : line);
         });
       }
       content.push("");
       content.push(`${c.dim}↑/↓ select · Enter open · Esc cancel${c.reset}`);
     } else if (modal.type === "usage") {
-      if (modal.loading) content.push("", `${c.mauve}${SPIN[spinIdx]}${c.reset} ${c.dim}fetching account limits…${c.reset}`);
+      if (modal.loading) content.push("", `${c.accent}${SPIN[spinIdx]}${c.reset} ${c.dim}fetching account limits…${c.reset}`);
       else if (modal.error) content.push("", `${c.red}${I.err} ${modal.error}${c.reset}`);
       else content.push(...usageLines(modal.data));
       content.push("", `${c.dim}r refresh live · Esc close${c.reset}`);
@@ -320,7 +320,7 @@ async function runTui(startSite, startSession) {
     const left = Math.max(1, Math.floor((cols - boxW) / 2) + 1);
     const innerW = boxW - 4;
     const content = modalContent(rows, innerW).slice(0, rows - 4);
-    const border = modal.type === "confirm_delete" ? c.red : c.mauve;
+    const border = modal.type === "confirm_delete" ? c.red : c.accent;
     const title = ` ${MODAL_TITLE[modal.type]()} `;
     const boxH = content.length + 2;
     const top = Math.max(1, Math.floor((rows - boxH) / 2));
@@ -372,12 +372,12 @@ async function runTui(startSite, startSession) {
     // 1. Header bar
     const q = quotaHint(readUsage()[site]);
     const status = toast ? `${toast.col}${toast.text}${c.reset}`
-      : busy ? `${c.mauve}${SPIN[spinIdx]} ${busy.label}${c.reset} ${c.dim}${Math.floor((Date.now() - busy.t0) / 1000)}s${c.reset}`
+      : busy ? `${c.accent}${SPIN[spinIdx]} ${busy.label}${c.reset} ${c.dim}${Math.floor((Date.now() - busy.t0) / 1000)}s${c.reset}`
       : `${c.green}●${c.reset} ${c.dim}ready${c.reset}`;
     sitePillCols = [12, 13 + SITES[site].name.length];   // after " " + 9-wide templlm pill + " "
     const rightHdr = `${q ? `${q}  ${c.surface}│${c.reset}  ` : ""}${status} `;
-    const pills = ` ${pill("templlm", bg.mauve)} ${pill(SITES[site].name, SITE_BG[site])}`
-      + `${session ? ` ${c.lavender}◆ ${session}${c.reset}` : ""}  `;
+    const pills = ` ${pill("templlm", bg.accent)} ${pill(SITES[site].name, SITE_BG[site])}`
+      + `${session ? ` ${c.cool}◆ ${session}${c.reset}` : ""}  `;
     const idTag = st.chatId ? ` ${c.dim}${st.chatId.slice(0, 8)}${c.reset}` : "";
     // the title gets whatever room is left, so the status on the right never falls off
     const room = Math.max(3, cols - vlen(pills) - vlen(idTag) - vlen(rightHdr) - 1);
@@ -392,7 +392,7 @@ async function runTui(startSite, startSession) {
     for (let i = 0; i < viewH; i++) {
       const line = visible[i] ?? "";
       const body = modal ? `${c.surface}${stripAnsi(line)}` : line;
-      const sb = !thumbH ? " " : i >= thumbTop && i < thumbTop + thumbH ? `${c.mauve}┃${c.reset}` : `${c.surface0}│${c.reset}`;
+      const sb = !thumbH ? " " : i >= thumbTop && i < thumbTop + thumbH ? `${c.accent}┃${c.reset}` : `${c.surface0}│${c.reset}`;
       buf.push(`\x1b[${viewTop + i};1H${fitAnsi(body, W)}${sb}`);
     }
     if (scrollOffset > 0 && !modal) {
@@ -409,21 +409,21 @@ async function runTui(startSite, startSession) {
       palette.slice(first, first + palN).forEach((item, k) => {
         const sel = first + k === paletteIdx;
         const name = item.cmd + (item.arg ? ` ${c.dim}<${item.arg}>` : "");
-        let txt = `${sel ? `${c.mauve}${I.prompt}` : " "} ${c.bold}${sel ? c.mauve : c.text}${fitAnsi(name, 18)}${c.dim}${item.desc}${c.reset}`;
+        let txt = `${sel ? `${c.accent}${I.prompt}` : " "} ${c.bold}${sel ? c.accent : c.text}${fitAnsi(name, 18)}${c.dim}${item.desc}${c.reset}`;
         txt = fitAnsi(txt, pW - 4);
-        if (sel) txt = onBg(txt, bg.surface0);
+        if (sel) txt = onBg(txt, bg.surface0) + c.reset;   // highlight stops before the border
         buf.push(`\x1b[${row++};1H${fitAnsi(`  ${c.surface}│${c.reset} ${txt} ${c.surface}│${c.reset}`, cols)}`);
       });
       buf.push(`\x1b[${row++};1H${fitAnsi(`  ${c.surface}╰${"─".repeat(pW - 2)}╯${c.reset}`, cols)}`);
     }
 
     // 4. Input box, labelled in its borders
-    const boxCol = isBash ? c.peach : busy ? c.surface : c.lavender;
+    const boxCol = isBash ? c.peach : busy ? c.surface : c.cool;
     const boxW = cols - 4;
     const label = isBash ? `${c.peach}${c.bold}$ ${SHELL}${c.reset}` : `${SITES[site].color}${I[site]} ${SITES[site].name}${c.reset}`;
     const rLabel = isBash ? `${c.dim}${cwdShort()}${c.reset}`
                  : input.length > 200 ? `${c.dim}${input.length} chars${c.reset}`
-                 : session ? `${c.lavender}◆ ${session}${c.reset}` : "";
+                 : session ? `${c.cool}◆ ${session}${c.reset}` : "";
     const edge = (l, r, a = "", b = "") => {
       const fill = Math.max(1, boxW - 4 - (a ? vlen(a) + 2 : 0) - (b ? vlen(b) + 2 : 0));
       return `  ${boxCol}${l}─${c.reset}${a ? ` ${a} ` : ""}${boxCol}${"─".repeat(fill)}${c.reset}${b ? ` ${b} ` : ""}${boxCol}─${r}${c.reset}`;
@@ -647,7 +647,7 @@ async function runTui(startSite, startSession) {
   function doSession(arg) {
     if (!arg) {
       const known = Object.keys(readSessions());
-      info(`${session ? `${c.lavender}◆ ${session}${c.reset}` : `${c.dim}no named session${c.reset}`}  ${c.dim}· /session <name> · /session off${known.length ? ` · known: ${known.join(", ")}` : ""}${c.reset}`);
+      info(`${session ? `${c.cool}◆ ${session}${c.reset}` : `${c.dim}no named session${c.reset}`}  ${c.dim}· /session <name> · /session off${known.length ? ` · known: ${known.join(", ")}` : ""}${c.reset}`);
       return;
     }
     if (arg.toLowerCase() === "off") {

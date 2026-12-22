@@ -65,13 +65,13 @@ function createRenderer(write = s => process.stdout.write(s), maxWidth = null) {
       const label = fence ? ` ${fence} ` : "";
       write(`${M}${c.surface}╭─${c.reset}${c.subtext}${label}${c.reset}${c.surface}${"─".repeat(Math.max(2, Math.min(40, w() - 8) - label.length))}${c.reset}\n`);
     } else if ((m = l.match(/^(#{1,6})\s+(.*)/))) {
-      const col = m[1].length <= 2 ? c.mauve : c.blue;
+      const col = m[1].length <= 2 ? c.accent : c.blue;
       write(`${M}${c.bold}${col}${inline(m[2], c.bold + col)}${c.reset}\n`);
       gap = true;
     } else if (item) {
       const pad    = M + " ".repeat(item[1].length);
       const marker = item[2] ? I.bullet : `${item[3]}.`;
-      wrap(item[4], `${pad}${c.mauve}${marker}${c.reset} `, pad + " ".repeat(marker.length + 1), c.text, w() - 1)
+      wrap(item[4], `${pad}${c.accent}${marker}${c.reset} `, pad + " ".repeat(marker.length + 1), c.text, w() - 1)
         .split("\n").forEach((s, i, a) => i < a.length - 1 && write(s + "\n"));
     } else if ((m = l.match(/^>\s?(.*)/))) {
       write(wrap(m[1], `${M}${c.surface}▍${c.reset} `, `${M}${c.surface}▍${c.reset} `, c.italic + c.subtext, w() - 1));

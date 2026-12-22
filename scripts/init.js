@@ -18,7 +18,7 @@ const SITES   = [
 const ok    = `${c.green}${I.ok}${c.reset}`;
 const warn  = `${c.yellow}${I.warn}${c.reset}`;
 const err   = `${c.red}${I.err}${c.reset}`;
-const arrow = `${c.mauve}${I.prompt}${c.reset}`;
+const arrow = `${c.accent}${I.prompt}${c.reset}`;
 
 async function choose(rl, question, options, def = 0) {
   console.log(`\n${c.bold}${question}${c.reset}`);
@@ -32,7 +32,7 @@ async function choose(rl, question, options, def = 0) {
   }
 }
 
-const step = (n, text) => console.log(`\n  ${c.bold}${c.mauve}${n}.${c.reset} ${c.bold}${c.text}${text}${c.reset}`);
+const step = (n, text) => console.log(`\n  ${c.bold}${c.accent}${n}.${c.reset} ${c.bold}${c.text}${text}${c.reset}`);
 
 async function run() {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

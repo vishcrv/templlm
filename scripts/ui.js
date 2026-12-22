@@ -1,6 +1,6 @@
 "use strict";
 
-// Look & feel shared by every command: Catppuccin Mocha colours, icons,
+// Look & feel shared by every command: a cool neutral palette, icons,
 // spinner and readline helpers. Colour only on a TTY; NO_COLOR turns it off,
 // FORCE_COLOR turns it on. Truecolor where the terminal says it has it,
 // basic 16 colours otherwise. TEMPLLM_ICONS=nerd switches to Nerd Font glyphs.
@@ -10,14 +10,15 @@ const color = env.FORCE_COLOR ? env.FORCE_COLOR !== "0" : !!process.stdout.isTTY
 const truecolor = color && (/truecolor|24bit/i.test(env.COLORTERM || "") || !!env.WT_SESSION
   || /vscode|iTerm|WezTerm|ghostty/i.test(env.TERM_PROGRAM || "") || /kitty|alacritty/.test(env.TERM || ""));
 
-// Catppuccin Mocha, with the closest basic ANSI colour as fallback
-const MOCHA = {
-  rosewater: ["#f5e0dc", 97], mauve:   ["#cba6f7", 95], red:      ["#f38ba8", 91],
+// White accent, cool sky highlights, neutral greys (no purple tint); site colours kept.
+// Each has the closest basic ANSI colour as fallback.
+const PALETTE = {
+  accent:    ["#f5f7fa", 97], cool:    ["#7cc7e8", 96], red:      ["#f38ba8", 91],
   peach:     ["#fab387", 33], yellow:  ["#f9e2af", 93], green:    ["#a6e3a1", 92],
   teal:      ["#94e2d5", 96], sky:     ["#89dceb", 96], blue:     ["#89b4fa", 94],
-  lavender:  ["#b4befe", 94], text:    ["#cdd6f4", 97], subtext:  ["#a6adc8", 37],
-  overlay:   ["#7f849c", 90], surface: ["#45475a", 90], surface0: ["#313244", 90],
-  mantle:    ["#181825", 30], crust:   ["#11111b", 30],
+  text:      ["#e4e7ec", 97], subtext: ["#a3aab5", 37],
+  overlay:   ["#737b87", 90], surface: ["#3b4049", 90], surface0: ["#262a30", 90],
+  mantle:    ["#15171a", 30], crust:   ["#0c0d0f", 30],
 };
 
 const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -28,15 +29,15 @@ function sgr([hex, basic], layer = 38) {
   return `\x1b[${layer};2;${rgb(hex).join(";")}m`;
 }
 
-const c  = Object.fromEntries(Object.entries(MOCHA).map(([k, v]) => [k, sgr(v)]));
-const bg = Object.fromEntries(Object.entries(MOCHA).map(([k, v]) => [k, sgr(v, 48)]));
+const c  = Object.fromEntries(Object.entries(PALETTE).map(([k, v]) => [k, sgr(v)]));
+const bg = Object.fromEntries(Object.entries(PALETTE).map(([k, v]) => [k, sgr(v, 48)]));
 Object.assign(c, {
   reset:  color ? "\x1b[0m" : "",
   bold:   color ? "\x1b[1m" : "",
   italic: color ? "\x1b[3m" : "",
   dim:    c.overlay,
   cyan:   c.sky,
-  codebg: truecolor ? "\x1b[48;2;49;50;68m" : "",   // surface0, inline code background
+  codebg: truecolor ? bg.surface0 : "",   // inline code background
 });
 
 const nerd = env.TEMPLLM_ICONS === "nerd";
@@ -55,7 +56,7 @@ const stripAnsi = s => s.replace(/\x1b\[[0-9;]*m/g, "");
 const width = () => Math.max(40, Math.min(process.stdout.columns || 80, 100));
 
 // ── Spinner (stderr, TTY only): "⠹ thinking  3s" until stop() ────────────────
-function spinner(label, colour = c.mauve) {
+function spinner(label, colour = c.accent) {
   const out = process.stderr;
   if (!out.isTTY) return { stop() {} };
   const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";

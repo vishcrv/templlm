@@ -47,7 +47,7 @@ function sessionsCmd(sub, name) {
   if (sub === "forget" || sub === "rm") {
     if (!name || !fs.existsSync(path.join(SESSIONS_DIR, `${name}.json`))) { fail(`no session named ${name || "?"}`); process.exit(2); }
     fs.unlinkSync(path.join(SESSIONS_DIR, `${name}.json`));
-    console.log(`${c.green}${I.ok}${c.reset} forgot ${c.lavender}◆ ${name}${c.reset}  ${c.dim}(its chats stay in your accounts)${c.reset}`);
+    console.log(`${c.green}${I.ok}${c.reset} forgot ${c.cool}◆ ${name}${c.reset}  ${c.dim}(its chats stay in your accounts)${c.reset}`);
     return;
   }
   const all = Object.entries(readSessions()).sort(([, a], [, b]) => (b.updated_at || "").localeCompare(a.updated_at || ""));
@@ -58,7 +58,7 @@ function sessionsCmd(sub, name) {
   console.log();
   for (const [n, s] of all) {
     const sites = Object.keys(s.chats || {}).map(k => SITES[k] ? `${SITES[k].color}${SITES[k].name}${c.reset}` : k).join(`${c.dim}, ${c.reset}`);
-    console.log(`  ${c.lavender}◆ ${n.padEnd(20)}${c.reset} ${sites}  ${c.dim}${fmtAgo(s.updated_at)}${c.reset}`);
+    console.log(`  ${c.cool}◆ ${n.padEnd(20)}${c.reset} ${sites}  ${c.dim}${fmtAgo(s.updated_at)}${c.reset}`);
   }
   console.log(`\n  ${c.dim}continue one: templlm -s <name>  ·  forget one: templlm sessions forget <name>${c.reset}\n`);
 }
@@ -95,7 +95,7 @@ async function streamResponse(site, prompt, extra) {
   r.end();
   if (TTY) {
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
-    const bits = [siteTag(site) + c.dim, extra.session && `${c.lavender}◆ ${extra.session}${c.reset}${c.dim}`,
+    const bits = [siteTag(site) + c.dim, extra.session && `${c.cool}◆ ${extra.session}${c.reset}${c.dim}`,
                   `${secs}s`, quotaHint(readUsage()[site])].filter(Boolean);
     process.stdout.write(`\n  ${c.dim}${bits.join(` ${c.surface}·${c.reset}${c.dim} `)}${c.reset}\n`);
   } else {
@@ -108,7 +108,7 @@ async function streamResponse(site, prompt, extra) {
 
 const REPL_CMDS = [["/gpt", "ChatGPT"], ["/claude", "Claude"], ["/new", "fresh chat"], ["/session", "name it"],
                    ["/usage", "limits"], ["/exit", "leave"]];
-const replHelp  = () => REPL_CMDS.map(([k, v]) => `${c.mauve}${k}${c.reset} ${c.dim}${v}${c.reset}`).join(`${c.surface}  ·  ${c.reset}`);
+const replHelp  = () => REPL_CMDS.map(([k, v]) => `${c.accent}${k}${c.reset} ${c.dim}${v}${c.reset}`).join(`${c.surface}  ·  ${c.reset}`);
 
 async function repl(startSite, startSession) {
   if (process.stdin.isTTY && process.stdout.isTTY) {
@@ -122,14 +122,14 @@ async function repl(startSite, startSession) {
   const fresh = {};
 
   const rule = `${c.surface}${"─".repeat(Math.min(width() - 2, 60))}${c.reset}`;
-  const sessionTag = () => session ? `  ${c.lavender}◆ ${session}${c.reset}` : "";
-  console.log(`\n  ${c.bold}${c.mauve}templlm${c.reset}  ${c.dim}v${version} · talking to${c.reset} ${siteTag(site)}${sessionTag()}`);
+  const sessionTag = () => session ? `  ${c.cool}◆ ${session}${c.reset}` : "";
+  console.log(`\n  ${c.bold}${c.accent}templlm${c.reset}  ${c.dim}v${version} · talking to${c.reset} ${siteTag(site)}${sessionTag()}`);
   console.log(`  ${replHelp()}`);
   console.log(`  ${rule}\n`);
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const setPrompt = () => rl.setPrompt(
-    `${session ? `${c.lavender}${session}${c.reset} ` : ""}${SITES[site].color}${c.bold}${site} ${I.prompt}${c.reset} `);
+    `${session ? `${c.cool}${session}${c.reset} ` : ""}${SITES[site].color}${c.bold}${site} ${I.prompt}${c.reset} `);
   setPrompt();
   rl.prompt();
 
@@ -165,7 +165,7 @@ async function repl(startSite, startSession) {
       } else {
         session = name;
         const known = readSessions()[name];
-        console.log(`  ${c.dim}${I.prompt}${c.reset} ${c.lavender}◆ ${name}${c.reset}  ${c.dim}${known
+        console.log(`  ${c.dim}${I.prompt}${c.reset} ${c.cool}◆ ${name}${c.reset}  ${c.dim}${known
           ? `continuing: ${Object.keys(known.chats || {}).map(k => SITES[k]?.name || k).join(", ")}`
           : "new session; its chats are remembered"}${c.reset}`);
       }
@@ -198,9 +198,9 @@ async function repl(startSite, startSession) {
 
 function showHelp() {
   const row  = (cmd, desc) => `    ${c.text}${cmd.padEnd(24)}${c.reset}${c.dim}${desc}${c.reset}`;
-  const head = t => `\n  ${c.bold}${c.mauve}${t}${c.reset}`;
+  const head = t => `\n  ${c.bold}${c.accent}${t}${c.reset}`;
   console.log(`
-  ${c.bold}${c.mauve}templlm${c.reset} ${c.dim}v${version}${c.reset}  ${c.subtext}ChatGPT and Claude in your terminal and on localhost${c.reset}
+  ${c.bold}${c.accent}templlm${c.reset} ${c.dim}v${version}${c.reset}  ${c.subtext}ChatGPT and Claude in your terminal and on localhost${c.reset}
 ${head("Ask")}
 ${row('templlm "question"', "your default site, new chat")}
 ${row('templlm -c "question"', "Claude")}
@@ -344,7 +344,7 @@ const commands = {
     }
 
     if (!fs.existsSync(ENV_PATH)) {
-      console.log(`\n  ${c.bold}${c.mauve}Welcome to templlm!${c.reset}`);
+      console.log(`\n  ${c.bold}${c.accent}Welcome to templlm!${c.reset}`);
       console.log(`  Run ${c.text}templlm init${c.reset} first to set things up.\n`);
       process.exit(0);
     }
