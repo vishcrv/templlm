@@ -11,11 +11,12 @@ const { startServer, api, PORT } = require("./deps");
 const ROOT = path.join(__dirname, "..");
 
 // Kill processes whose command line contains `text` (literal match, no shell).
+// Case-insensitive on Windows: the same run.py can be started as ...\tempLLM\ or ...\templlm\.
 function killMatching(text) {
   if (process.platform === "win32") {
     spawnSync("powershell.exe", [
       "-NoProfile", "-Command",
-      "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:TEMPLLM_KILL) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
+      "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains($env:TEMPLLM_KILL.ToLower()) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
     ], { stdio: "ignore", env: { ...process.env, TEMPLLM_KILL: text } });
   } else {
     spawnSync("pkill", ["-f", "--", text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")], { stdio: "ignore" });
@@ -32,7 +33,9 @@ async function stopAll(mode) {
     if (!(await isPortOpen(PORT))) break;
     await new Promise(r => setTimeout(r, 500));
   }
-  process.stdout.write(`  ${c.green}${I.ok}${c.reset}\n`);
+  process.stdout.write(await isPortOpen(PORT)
+    ? `  ${c.yellow}${I.warn} port ${PORT} is still in use by another program${c.reset}\n`
+    : `  ${c.green}${I.ok}${c.reset}\n`);
   if (mode === "cdp") {
     process.stdout.write(`  ${c.dim}stopping Chrome${c.reset}`);
     killBrowser();

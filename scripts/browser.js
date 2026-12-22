@@ -57,6 +57,10 @@ function launchChrome(chromePath, visible = false) {
   const args = [
     `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${profileDir()}`,
+    // templlm's tabs live in the background / a minimized window: don't throttle them
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
   ];
   if (!visible) args.push("--start-minimized");
   const child = spawn(chromePath, args, {
@@ -78,9 +82,44 @@ async function ensureBrowser({ visible = false } = {}) {
 
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 500));
-    if (await isPortOpen(CDP_PORT)) return true;
+    if (await isPortOpen(CDP_PORT)) {
+      if (!visible) await minimizeWindows();
+      return true;
+    }
   }
   return false;
+}
+
+// Chrome ignores --start-minimized when the profile restores its last window placement,
+// so minimize its windows over CDP; otherwise it pops up over everything you're doing.
+// ponytail: uses the global WebSocket (Node 22+); on older Node the window stays up
+async function minimizeWindows() {
+  if (typeof WebSocket !== "function") return;
+  const base = `http://127.0.0.1:${CDP_PORT}`;
+  let ws;
+  try {
+    let pages = [];
+    for (let i = 0; i < 20 && !pages.length; i++) {   // the first window can lag the port
+      pages = (await (await fetch(`${base}/json/list`)).json()).filter(t => t.type === "page");
+      if (!pages.length) await new Promise(r => setTimeout(r, 250));
+    }
+    ws = new WebSocket((await (await fetch(`${base}/json/version`)).json()).webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    let id = 0;
+    const send = (method, params) => new Promise(res => {
+      const my = ++id;
+      ws.addEventListener("message", function on(e) {
+        const m = JSON.parse(e.data);
+        if (m.id === my) { ws.removeEventListener("message", on); res(m.result || {}); }
+      });
+      ws.send(JSON.stringify({ id: my, method, params }));
+    });
+    const windows = new Set();
+    for (const p of pages) windows.add((await send("Browser.getWindowForTarget", { targetId: p.id })).windowId);
+    for (const windowId of windows) {
+      if (windowId != null) await send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
+    }
+  } catch {} finally { ws?.close(); }
 }
 
 // Open a tab in templlm's Chrome (CDP /json/new); resolves false if it isn't running

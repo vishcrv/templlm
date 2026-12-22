@@ -200,6 +200,7 @@ class ChatBrowser:
         self._browser: Browser | None        = None
         self._context: BrowserContext | None = None
         self._recover_lock = asyncio.Lock()
+        self._new_page_lock = asyncio.Lock()
         self._mode = "pending"
 
     # ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -284,6 +285,20 @@ class ChatBrowser:
 
     # ── Tabs ───────────────────────────────────────────────────────────────────
 
+    async def _new_page(self) -> Page:
+        """A new tab. Over CDP it opens in the background, so templlm's Chrome never
+        jumps in front of your windows (context.new_page() activates the tab)."""
+        if self._mode != "A-CDP":
+            return await self._context.new_page()
+        async with self._new_page_lock:   # one at a time, so each caller gets its own tab
+            cdp = await self._browser.new_browser_cdp_session()
+            try:
+                async with self._context.expect_page() as info:
+                    await cdp.send("Target.createTarget", {"url": "about:blank", "background": True})
+                return await info.value
+            finally:
+                await cdp.detach()
+
     async def _page_for(self, site: Site) -> Page:
         """The site's own tab; opened (and login-checked) on first use or after it closed."""
         await self._ensure_connected()
@@ -291,7 +306,7 @@ class ChatBrowser:
             return site.page
 
         p    = site.p
-        page = await self._context.new_page()
+        page = await self._new_page()
         self._watch_usage(site, page)
         try:
             await page.goto(p["url"], wait_until="domcontentloaded")
@@ -357,7 +372,7 @@ class ChatBrowser:
         """Fetch fresh quota in a throwaway tab, so a running chat is never disturbed."""
         await self._ensure_connected()
         site = self.sites[key]
-        page = await self._context.new_page()
+        page = await self._new_page()
         self._watch_usage(site, page)
         try:
             await page.goto(site.p["url"], wait_until="domcontentloaded")
