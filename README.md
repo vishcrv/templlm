@@ -132,7 +132,7 @@ templlm -g "write a README for this script" > README.draft.md                 # 
 | `!git status` | run a shell command inline (PowerShell on Windows) |
 | `?` | all keyboard shortcuts |
 
-Keys: Enter sends, Ctrl+J or Alt+Enter adds a line (pasted text keeps its lines), Ctrl+P / Ctrl+N walk your prompt history (kept in `~/.templlm/history.json`), PgUp / PgDn scroll, Ctrl+C clears the input and quits on an empty one.
+Keys: click the site name in the top-left to switch Claude ⇄ ChatGPT (Shift+drag selects text), Enter sends, Ctrl+J or Alt+Enter adds a line (pasted text keeps its lines), Ctrl+P / Ctrl+N walk your prompt history (kept in `~/.templlm/history.json`), PgUp / PgDn or the wheel scroll, Ctrl+C clears the input and quits on an empty one.
 
 ---
 

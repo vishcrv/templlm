@@ -163,11 +163,29 @@ const asks = () => calls.filter(c => c.url.endsWith("/ask/stream"));
   await press("x");
   hasNot("Shortcuts");
 
+  // mouse: raw bytes through readline's parser, like a real terminal sends them
+  const term = new PassThrough();
+  require("readline").emitKeypressEvents(term);
+  term.on("keypress", (s, k) => process.stdin.emit("keypress", s, k));
+  const raw = async s => { term.write(s); await tick(); };
+  await raw("\x1b[<0;3;1M\x1b[<0;3;1m");       // click the templlm pill: nothing
+  has("Ask Claude anything");
+  await raw("\x1b[<0;14;1M\x1b[<0;14;1m");     // click the Claude pill
+  has("Ask ChatGPT anything");
+  await raw("\x1b[<0;13;1M\x1b[<0;13;1m");     // click the ChatGPT pill
+  has("again2");
+  await type("/docs"); await press("return");  // enough lines to scroll
+  await raw("\x1b[<64;20;10M");                // wheel up scrolls, no stray keys typed
+  has("more · End");
+  hasNot("64;20");
+  await raw("\x1b[<65;20;10M");
+  hasNot("more · End");
+
   // site switch keeps per-site chats
   await type("/gpt"); await press("return");
   has("ChatGPT"); has("Ask ChatGPT anything");
   await type("/claude"); await press("return");
-  has("again2");
+  has("again chat-123");   // Claude chat title came back
 
   await type("/exit"); await press("return");
   assert.ok(exited, "/exit quits");

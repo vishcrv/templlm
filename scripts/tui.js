@@ -1,8 +1,8 @@
 "use strict";
 
-// Full-screen chat TUI: alternate screen, raw-mode keys, bracketed paste.
-// Pure Node ANSI, zero npm deps. Mouse tracking stays off so the terminal's own
-// select & copy keep working (most terminals send the wheel as Up/Down here).
+// Full-screen chat TUI: alternate screen, raw-mode keys, bracketed paste, SGR mouse
+// (click the site pill to switch, wheel scrolls; Shift+drag still selects text).
+// Pure Node ANSI, zero npm deps.
 
 const { spawn } = require("child_process");
 const fs = require("fs");
@@ -136,6 +136,8 @@ async function runTui(startSite, startSession) {
   let toastTimer = null;
   let renderScheduled = false;
   let lastViewH = 10;
+  let sitePillCols = [0, 0];   // header columns of the clickable site pill
+  let mouseBuf = null;         // an SGR mouse report being read: ESC [ < b ; x ; y M|m
 
   const history = readJson(HISTORY_FILE, []);
   let histIdx = null, histDraft = "";
@@ -165,7 +167,7 @@ async function runTui(startSite, startSession) {
   const info = text => addItem({ type: "info", lines: [text] });
 
   // ── Screen setup ───────────────────────────────────────────────────────────
-  out.write("\x1b[?1049h\x1b[?2004h\x1b[2J");   // alternate screen, bracketed paste
+  out.write("\x1b[?1049h\x1b[?2004h\x1b[?1000h\x1b[?1006h\x1b[2J");   // alternate screen, bracketed paste, mouse
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
   process.stdin.resume();
@@ -254,7 +256,8 @@ async function runTui(startSite, startSession) {
       content.push(`${c.bold}${c.blue}Keys${c.reset}`);
       content.push(row("Enter", "send  ·  Ctrl+J / Alt+Enter new line"));
       content.push(row("Ctrl+P / Ctrl+N", "previous / next from history"));
-      content.push(row("PgUp / PgDn", "scroll  ·  ↑/↓ or wheel on empty input"));
+      content.push(row("PgUp / PgDn", "scroll  ·  wheel, or ↑/↓ on empty input"));
+      content.push(row("Click site", "switch Claude ⇄ ChatGPT  ·  Shift+drag selects"));
       content.push(row("End", "jump to the newest message"));
       content.push(row("Ctrl+W / Ctrl+U", "delete word / to line start"));
       content.push(row("Ctrl+L", "redraw the screen"));
@@ -370,6 +373,7 @@ async function runTui(startSite, startSession) {
     const status = toast ? `${toast.col}${toast.text}${c.reset}`
       : busy ? `${c.mauve}${SPIN[spinIdx]} ${busy.label}${c.reset} ${c.dim}${Math.floor((Date.now() - busy.t0) / 1000)}s${c.reset}`
       : `${c.green}●${c.reset} ${c.dim}ready${c.reset}`;
+    sitePillCols = [12, 13 + SITES[site].name.length];   // after " " + 9-wide templlm pill + " "
     const leftHdr = ` ${pill("templlm", bg.mauve)} ${pill(SITES[site].name, SITE_BG[site])}`
       + `${session ? ` ${c.lavender}◆ ${session}${c.reset}` : ""}  ${c.text}${st.title}${c.reset}`
       + `${st.chatId ? ` ${c.dim}${st.chatId.slice(0, 8)}${c.reset}` : ""}`;
@@ -714,7 +718,7 @@ async function runTui(startSite, startSession) {
   function quit() {
     clearInterval(spinTimer);
     try { fs.writeFileSync(HISTORY_FILE, JSON.stringify(history)); } catch {}
-    out.write("\x1b[?2004l\x1b[?1049l\x1b[?25h");
+    out.write("\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[?1049l\x1b[?25h");
     try { process.stdin.setRawMode(false); } catch {}
     console.log(`\n  ${c.dim}bye ${I.prompt}${c.reset}\n`);
     process.exit(0);
@@ -781,8 +785,30 @@ async function runTui(startSite, startSession) {
     if (modal.type === "resume") filterResume();
   }
 
+  function onMouse(report, pressed) {
+    const [b, x, y] = report.split(";").map(Number);
+    if (b === 64 || b === 65) {   // wheel
+      const dir = b === 64 ? 1 : -1;
+      if (modal?.type === "resume") modal.idx = Math.max(0, Math.min(modal.filtered.length - 1, modal.idx - dir));
+      else if (!modal) scrollOffset = Math.max(0, scrollOffset + dir * 3);
+      return scheduleRender();
+    }
+    if (b === 0 && pressed && !modal && y === 1 && x >= sitePillCols[0] && x <= sitePillCols[1]) {
+      handleCommand(site === "claude" ? "/gpt" : "/claude");
+    }
+  }
+
   process.stdin.on("keypress", (str, key) => {
     if (!key) return;
+
+    // readline splits mouse reports into single keys: gather them back up
+    if (key.code === "[<") { mouseBuf = ""; return; }
+    if (mouseBuf != null) {
+      if (str === "M" || str === "m") { onMouse(mouseBuf, str === "M"); mouseBuf = null; }
+      else if (str && /^[\d;]$/.test(str) && mouseBuf.length < 20) mouseBuf += str;
+      else mouseBuf = null;
+      return;
+    }
 
     // Bracketed paste: newlines go into the input instead of sending it
     if (key.name === "paste-start") { pasting = true; pastedCR = false; return; }
