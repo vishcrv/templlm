@@ -53,7 +53,7 @@ your script / app / curl  →  localhost:8000  →  templlm  →  Chrome tab (yo
 ```
 
 <p align="center">
-  <img src="./assets/api.svg" width="860" alt="Terminal showing curl calls to localhost:8000/claude/ask and /chatgpt/ask returning JSON, and an SSE stream from /claude/ask/stream" />
+  <img src="./assets/api.png" width="860" alt="Terminal showing curl calls to localhost:8000/claude/ask and /chatgpt/ask returning JSON, and an SSE stream from /claude/ask/stream" />
 </p>
 
 You're using your existing chat accounts, so there's no API key to create and nothing billed per token. Your plan's normal limits still apply, and templlm reads them from the sites so you can see where you stand.
@@ -304,13 +304,13 @@ templlm -g "write a README for this script" > README.draft.md                 # 
 Run `templlm` with nothing after it for a full-screen chat. Answers stream in as rendered markdown, the header shows the site, the chat and your 5-hour quota, and the input box grows for multi-line prompts.
 
 <p align="center">
-  <img src="./assets/chat.svg" width="860" alt="templlm's full-screen chat: a question about retrying fetch, Claude's answer with a TypeScript code block and bullet points, and the input box" />
+  <img src="./assets/chat.png" width="860" alt="templlm's full-screen chat: a question about retrying fetch, Claude's answer with a TypeScript code block and bullet points, and the input box" />
 </p>
 
 Each site keeps its own conversation, so switching back picks up where you left off. Type `/` for the command palette:
 
 <p align="center">
-  <img src="./assets/commands.svg" width="860" alt="templlm's welcome screen with the slash command palette open, listing /new, /resume, /rename, /delete, /copy, /export, /session and /claude" />
+  <img src="./assets/commands.png" width="860" alt="templlm's welcome screen with the slash command palette open, listing /new, /resume, /rename, /delete, /copy, /export, /session and /claude" />
 </p>
 
 | In the chat | Does |

@@ -1,9 +1,12 @@
 "use strict";
 
-// Renders the README screenshots as SVG: the real TUI (fed sample answers through a
-// stubbed API) and a terminal of example API calls. Run after UI changes:
-//   node assets/screenshots.js      → assets/api.svg, assets/chat.svg, assets/commands.svg
+// Renders the README screenshots as PNG: the real TUI (fed sample answers through a
+// stubbed API) and a terminal of example API calls. Each frame becomes an HTML grid of
+// fixed-width cells, which headless Chromium (Python Playwright, from requirements.txt)
+// photographs at 2x. Run after UI changes:
+//   node assets/screenshots.js      → assets/api.png, assets/chat.png, assets/commands.png
 
+const { spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -63,40 +66,60 @@ function Screen() {
   };
 }
 
-// ── SVG: a terminal window; every run of cells is pinned to its columns ──────
+// ── HTML: a terminal window; every character sits in its own 1ch-wide cell ───
+// Box-drawing and block glyphs are taller than the row, so borders and the logo join up.
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-function toSvg(grid, title, rows = ROWS) {
-  const CW = 8.6, LH = 20, PX = 18, TOP = 44;
-  const W = Math.round(COLS * CW + PX * 2), H = TOP + rows * LH + 16;
-  const out = [];
-  grid.slice(0, rows).forEach((line, y) => {
-    let x = 0;
-    while (x < COLS) {
-      const c0 = line[x];
-      let end = x + 1;
-      while (end < COLS && line[end].fg === c0.fg && line[end].bg === c0.bg && line[end].bold === c0.bold) end++;
-      const text = line.slice(x, end).map(c => c.ch).join("");
-      const px = (PX + x * CW).toFixed(1), py = TOP + y * LH;
-      if (c0.bg) out.push(`<rect x="${px}" y="${py}" width="${((end - x) * CW).toFixed(1)}" height="${LH}" fill="${c0.bg}"/>`);
-      if (text.trim()) {
-        out.push(`<text x="${px}" y="${py + 15}" fill="${c0.fg}"${c0.bold ? ' font-weight="700"' : ""} textLength="${((end - x) * CW).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(text)}</text>`);
-      }
-      x = end;
-    }
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">
-<rect width="${W}" height="${H}" rx="12" fill="${BASE}"/>
-<rect width="${W}" height="32" rx="12" fill="#181825"/><rect y="20" width="${W}" height="12" fill="#181825"/>
-<circle cx="20" cy="16" r="6" fill="#f38ba8"/><circle cx="40" cy="16" r="6" fill="#f9e2af"/><circle cx="60" cy="16" r="6" fill="#a6e3a1"/>
-<text x="${W / 2}" y="21" fill="#7f849c" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">${esc(title)}</text>
-<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" xml:space="preserve">
-${out.join("\n")}
-</g>
-</svg>
-`;
+function toHtml(grid, title, rows = ROWS) {
+  const body = grid.slice(0, rows).map(line => `<div class="r">${line.map(c =>
+    `<i style="color:${c.fg}${c.bg ? `;background:${c.bg}` : ""}${c.bold ? ";font-weight:700" : ""}">${esc(c.ch)}</i>`).join("")}</div>`).join("\n");
+  return `<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=block">
+<style>
+  body { margin: 0; background: transparent; }
+  #shot { display: inline-block; padding: 56px 64px 64px;
+          background: radial-gradient(circle at 15% 10%, #cba6f7 0%, transparent 55%),
+                      radial-gradient(circle at 90% 90%, #89b4fa 0%, transparent 55%), #b4befe; }
+  .win { background: ${BASE}; border-radius: 14px; overflow: hidden;
+         box-shadow: 0 30px 70px rgba(17,17,27,.55), 0 0 0 1px rgba(17,17,27,.35); }
+  .bar { height: 40px; background: #181825; display: flex; align-items: center; padding: 0 16px; position: relative; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+  .title { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+           color: #7f849c; font: 500 13px system-ui, sans-serif; }
+  .term { padding: 14px 20px 20px; font: 15px/19px "JetBrains Mono", "Cascadia Mono", Consolas, monospace; }
+  .r { height: 19px; white-space: pre; }
+  .r i { display: inline-block; width: 1ch; height: 19px; font-style: normal; vertical-align: top; overflow: visible; }
+</style>
+<div id="shot"><div class="win">
+  <div class="bar"><span class="dot" style="background:#f38ba8"></span><span class="dot" style="background:#f9e2af"></span><span class="dot" style="background:#a6e3a1"></span><div class="title">${esc(title)}</div></div>
+  <div class="term">${body}</div>
+</div></div>`;
 }
 
-const save = (name, svg) => { fs.writeFileSync(path.join(__dirname, name), svg); process.stderr.write(`wrote assets/${name}\n`); };
+// Frames are queued as HTML, then one Chromium run photographs them all
+const queue = [];
+const save = (name, html) => {
+  const file = path.join(HOME, name.replace(/\.png$/, ".html"));
+  fs.writeFileSync(file, html);
+  queue.push(file, path.join(__dirname, name));
+};
+const PY = `
+import sys
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    page = b.new_page(device_scale_factor=2, viewport={"width": 1400, "height": 1000})
+    for html, png in zip(sys.argv[1::2], sys.argv[2::2]):
+        page.goto("file:///" + html.replace("\\\\", "/"), wait_until="networkidle")
+        page.evaluate("document.fonts.ready.then(() => true)")
+        page.locator("#shot").screenshot(path=png)
+        print("wrote", png)
+    b.close()
+`;
+function shoot() {
+  const r = spawnSync(process.platform === "win32" ? "python" : "python3", ["-c", PY, ...queue], { encoding: "utf8" });
+  process.stderr.write(r.stdout + r.stderr);
+  if (r.status !== 0) process.reallyExit(1);
+}
 
 // ── 1. API calls ─────────────────────────────────────────────────────────────
 function apiShot() {
@@ -119,7 +142,7 @@ function apiShot() {
   ev("message", '{"delta": "- **Log replication**: the leader appends, followers copy.\\n"}');
   ev("done", '{"full_response": "- **Leader election**: ...", "chat_id": "b2f7..."}');
   $("");
-  save("api.svg", toSvg(s.grid(), "templlm · REST API on localhost:8000", 24));
+  save("api.png", toHtml(s.grid(), "templlm · REST API on localhost:8000", 24));
 }
 
 // ── 2 & 3. The TUI ───────────────────────────────────────────────────────────
@@ -171,18 +194,19 @@ async function tuiShots() {
   runTui("claude", "my-app");
   await tick();
   await type("/");
-  save("commands.svg", toSvg(s.grid(), "templlm · command palette"));
+  save("commands.png", toHtml(s.grid(), "templlm · command palette"));
   key(undefined, { name: "escape" }); await tick();
 
   await type("how do I retry a fetch with exponential backoff in TypeScript?");
   key(undefined, { name: "return" });
   await tick(2600);
-  save("chat.svg", toSvg(s.grid(), "templlm · full-screen chat"));
+  save("chat.png", toHtml(s.grid(), "templlm · full-screen chat"));
 }
 
 (async () => {
   apiShot();
   await tuiShots();
+  shoot();
   fs.rmSync(HOME, { recursive: true, force: true });
   process.reallyExit(0);
 })();

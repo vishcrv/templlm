@@ -45,7 +45,7 @@ code span.ot, code span.ex           { color: #e6e6e6; }
 - Rewritten in plainer language (no emoji table, no filler).
 
 ## 2. Screenshots
-- `assets/api.svg`, `assets/chat.svg`, `assets/commands.svg`: SVG terminal frames. The chat ones come from the real TUI, fed a sample answer through a stubbed API. Regenerate with `node assets/screenshots.js`.
+- `assets/api.png`, `assets/chat.png`, `assets/commands.png`: terminal frames rendered as a fixed-width cell grid in JetBrains Mono and photographed at 2x by headless Chromium. The chat ones come from the real TUI, fed a sample answer through a stubbed API. Regenerate with `node assets/screenshots.js`.
 
 ## 3. Terminal chat
 - Click the site name in the header to switch Claude and ChatGPT; the mouse wheel scrolls. Text selection now needs Shift+drag.
