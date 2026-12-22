@@ -7,6 +7,8 @@ const readline = require("readline");
 const { parseArgs } = require("util");
 const { c, I, SITES, siteTag, spinner, width } = require("../scripts/ui");
 const { createRenderer } = require("../scripts/render");
+const { runTui } = require("../scripts/tui");
+const { printApiDocs } = require("../scripts/docs");
 const { isPortOpen, getMode, ensureBrowser } = require("../scripts/browser");
 const { startServer, api, PORT } = require("../scripts/deps");
 const { HOME, ENV_PATH, LOG_FILE, USAGE_FILE, migrate, readEnv, setEnv } = require("../scripts/home");
@@ -202,6 +204,9 @@ const replHelp  = () => REPL_CMDS.map(([k, v]) => `${c.mauve}${k}${c.reset} ${c.
 const SESSION_RE = /^[A-Za-z0-9_][\w.-]{0,63}$/;   // same rule as the API
 
 async function repl(startSite, startSession) {
+  if (process.stdin.isTTY && process.stdout.isTTY) {
+    return runTui(startSite, startSession);
+  }
   let site    = startSite;
   let session = startSession || null;
   // Unnamed: this run's chat per site (never another project's chat).
@@ -293,9 +298,10 @@ ${head("Ask")}
 ${row('templlm "question"', "your default site, new chat")}
 ${row('templlm -c "question"', "Claude")}
 ${row('templlm -g "question"', "ChatGPT")}
-${row("templlm", "chat; inside it: /gpt /claude /new /session /usage /exit")}
+${row("templlm", "full-screen chat: /resume /rename /clear /delete /new /docs · ? shortcuts · ! bash")}
 ${row('templlm -s my-app …', "named session: continue its chats (with a prompt, -c, -g, or chat)")}
-${head("Manage")}
+${head("Manage & API")}
+${row("templlm docs", "REST API endpoints, contracts & curl examples")}
 ${row("templlm init", "setup: Chrome, logins, default site")}
 ${row("templlm use <site>", "default site: chatgpt | claude")}
 ${row("templlm usage", "account limits  (-r to fetch fresh)")}
@@ -403,6 +409,8 @@ const commands = {
   stop:   async () => { await require("../scripts/status").stopAll(getMode()); process.exit(0); },
   logs:   () => tailLogs(),
   usage:  () => usage(opt.refresh),
+  docs:   () => printApiDocs(),
+  api:    () => printApiDocs(),
   sessions: () => sessionsCmd(rest[0], rest[1]),
   use:    () => {
     const s = ALIAS[(rest[0] || "").toLowerCase()];
@@ -435,7 +443,7 @@ const commands = {
     }
     await ensureBackend();
     const prompt = words.join(" ");
-    if (prompt) await streamResponse(site, prompt, opt.session ? { session: opt.session } : { new_chat: true });
+    if (prompt) await streamResponse(site, prompt, opt.session ? { session: opt.session, raw: true } : { new_chat: true, raw: true });
     else        await repl(site, opt.session);
   } catch (err) {
     fail(err.message);

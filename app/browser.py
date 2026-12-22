@@ -503,3 +503,164 @@ class ChatBrowser:
             return await page.locator(site.p["pending"]).count() == 0
         except Exception:
             return False
+
+    # ── Live account chat management ──────────────────────────────────────────
+
+    async def _chatgpt_token(self, page: Page) -> str:
+        token = await page.evaluate("""async () => {
+          const r = await fetch('/api/auth/session');
+          if (!r.ok) return '';
+          const d = await r.json();
+          return d.accessToken || '';
+        }""")
+        if not token:
+            raise RuntimeError("ChatGPT session token unavailable — check login")
+        return token
+
+    async def _claude_org(self, page: Page) -> str:
+        org = await page.evaluate("""async () => {
+          const r = await fetch('/api/organizations');
+          if (!r.ok) return '';
+          const orgs = await r.json();
+          return (orgs[0] && orgs[0].uuid) || '';
+        }""")
+        if not org:
+            raise RuntimeError("Claude organization unavailable — check login")
+        return org
+
+    async def list_chats(self, key: str, limit: int = 50) -> list[dict]:
+        """List recent chats directly from the logged-in site account."""
+        site = self.sites[key]
+        async with site.lock:
+            page = await self._page_for(site)
+            if key == "chatgpt":
+                token = await self._chatgpt_token(page)
+                return await page.evaluate("""async ({token, limit}) => {
+                  const r = await fetch(`/backend-api/conversations?offset=0&limit=${limit}&order=updated`, {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                  });
+                  if (!r.ok) throw new Error('Failed to list ChatGPT chats: ' + r.status);
+                  const d = await r.json();
+                  return (d.items || []).map(c => ({
+                    id: c.id,
+                    title: c.title || 'Untitled',
+                    updated_at: c.update_time || c.create_time || null,
+                    provider: 'chatgpt',
+                  }));
+                }""", {"token": token, "limit": limit})
+            else:
+                org = await self._claude_org(page)
+                return await page.evaluate("""async ({org, limit}) => {
+                  const r = await fetch(`/api/organizations/${org}/chat_conversations?limit=${limit}`);
+                  if (!r.ok) throw new Error('Failed to list Claude chats: ' + r.status);
+                  const items = await r.json();
+                  return (Array.isArray(items) ? items : []).slice(0, limit).map(c => ({
+                    id: c.uuid,
+                    title: c.name || 'Untitled',
+                    updated_at: c.updated_at || c.created_at || null,
+                    provider: 'claude',
+                  }));
+                }""", {"org": org, "limit": limit})
+
+    async def get_chat(self, key: str, chat_id: str) -> dict:
+        """Fetch title and message history for a specific chat on the site."""
+        site = self.sites[key]
+        async with site.lock:
+            page = await self._page_for(site)
+            if key == "chatgpt":
+                token = await self._chatgpt_token(page)
+                return await page.evaluate("""async ({token, chatId}) => {
+                  const r = await fetch(`/backend-api/conversation/${chatId}`, {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                  });
+                  if (!r.ok) throw new Error('ChatGPT chat not found: ' + r.status);
+                  const d = await r.json();
+                  const mapping = d.mapping || {};
+                  const thread = [];
+                  let nodeId = d.current_node;
+                  while (nodeId && mapping[nodeId]) {
+                    const node = mapping[nodeId];
+                    const msg = node.message;
+                    if (msg && msg.author && (msg.author.role === 'user' || msg.author.role === 'assistant')) {
+                      const parts = (msg.content && msg.content.parts) || [];
+                      const text = parts.filter(p => typeof p === 'string').join('\\n').trim();
+                      if (text) thread.push({ role: msg.author.role, content: text });
+                    }
+                    nodeId = node.parent;
+                  }
+                  thread.reverse();
+                  return { id: chatId, provider: 'chatgpt', title: d.title || 'Untitled', messages: thread };
+                }""", {"token": token, "chatId": chat_id})
+            else:
+                org = await self._claude_org(page)
+                return await page.evaluate("""async ({org, chatId}) => {
+                  const r = await fetch(`/api/organizations/${org}/chat_conversations/${chatId}?tree=True&rendering_mode=messages&render_all_tools=true`);
+                  if (!r.ok) throw new Error('Claude chat not found: ' + r.status);
+                  const d = await r.json();
+                  const msgs = (d.chat_messages || []).map(m => {
+                    let text = m.text || '';
+                    if (!text && Array.isArray(m.content)) {
+                      text = m.content.filter(b => b && b.type === 'text' && b.text).map(b => b.text).join('\\n');
+                    }
+                    return {
+                      role: m.sender === 'human' ? 'user' : 'assistant',
+                      content: text.trim(),
+                    };
+                  }).filter(m => m.content);
+                  return { id: chatId, provider: 'claude', title: d.name || 'Untitled', messages: msgs };
+                }""", {"org": org, "chatId": chat_id})
+
+    async def rename_chat(self, key: str, chat_id: str, title: str) -> dict:
+        """Rename a chat on the site."""
+        site = self.sites[key]
+        async with site.lock:
+            page = await self._page_for(site)
+            if key == "chatgpt":
+                token = await self._chatgpt_token(page)
+                await page.evaluate("""async ({token, chatId, title}) => {
+                  const r = await fetch(`/backend-api/conversation/${chatId}`, {
+                    method: 'PATCH',
+                    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title })
+                  });
+                  if (!r.ok) throw new Error('Failed to rename ChatGPT chat: ' + r.status);
+                }""", {"token": token, "chatId": chat_id, "title": title})
+            else:
+                org = await self._claude_org(page)
+                await page.evaluate("""async ({org, chatId, title}) => {
+                  const r = await fetch(`/api/organizations/${org}/chat_conversations/${chatId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: title })
+                  });
+                  if (!r.ok) throw new Error('Failed to rename Claude chat: ' + r.status);
+                }""", {"org": org, "chatId": chat_id, "title": title})
+            return {"id": chat_id, "provider": key, "title": title, "renamed": True}
+
+    async def delete_chat(self, key: str, chat_id: str) -> dict:
+        """Delete a chat on the site and reset the tab if it was viewing that chat."""
+        site = self.sites[key]
+        async with site.lock:
+            page = await self._page_for(site)
+            if key == "chatgpt":
+                token = await self._chatgpt_token(page)
+                await page.evaluate("""async ({token, chatId}) => {
+                  const r = await fetch(`/backend-api/conversation/${chatId}`, {
+                    method: 'PATCH',
+                    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ is_visible: false })
+                  });
+                  if (!r.ok) throw new Error('Failed to delete ChatGPT chat: ' + r.status);
+                }""", {"token": token, "chatId": chat_id})
+            else:
+                org = await self._claude_org(page)
+                await page.evaluate("""async ({org, chatId}) => {
+                  const r = await fetch(`/api/organizations/${org}/chat_conversations/${chatId}`, {
+                    method: 'DELETE'
+                  });
+                  if (!r.ok) throw new Error('Failed to delete Claude chat: ' + r.status);
+                }""", {"org": org, "chatId": chat_id})
+
+            if chat_id in page.url:
+                await page.goto(site.p["new"], wait_until="domcontentloaded")
+            return {"id": chat_id, "provider": key, "deleted": True}

@@ -18,6 +18,7 @@ from app.config import (
 from app.browser import ChatBrowser, PROVIDERS
 from app.sessions import Sessions
 from app.routes.ask import router as ask_router
+from app.routes.chats import router as chats_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -51,11 +52,15 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="templlm",
     description=(
-        "JSON + SSE-streaming endpoints that drive ChatGPT and Claude via Playwright. "
-        "Mode A: CDP (recommended). Mode B: fresh Chromium, no login."
+        "Local REST & SSE API driving logged-in ChatGPT and Claude tabs via Playwright.\n\n"
+        "- **Stateless API mode by default**: prompts are framed for direct API responses (no chat filler), "
+        "overridable via `system` or `raw: true`.\n"
+        "- **Auto new-chat**: first hit without `chat_id` or `session` opens a fresh chat and returns `chat_id`.\n"
+        "- **Live chat CRUD**: list, inspect, rename, and delete chats via `/{site}/chats`."
     ),
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
 app.include_router(ask_router)
+app.include_router(chats_router)

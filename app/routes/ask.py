@@ -25,9 +25,25 @@ router = APIRouter()
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_][\w.-]{0,63}$")   # same rule as AskRequest.session
 
+API_SYSTEM_PROMPT = (
+    "[API Mode]\n"
+    "Respond as a direct, stateless LLM API endpoint, not an interactive chat.\n"
+    "- Answer directly with no conversational filler, greetings, or sign-offs.\n"
+    "- Ignore any prior chat persona, user memories, or style preferences unless requested.\n"
+    "- Use built-in tools (such as web search) whenever current or external facts are needed."
+)
+
 
 def _site(body: AskRequest, path_site: Provider | None = None) -> str:
     return (path_site or body.provider or Provider(PROVIDER)).value
+
+
+def _format_prompt(body: AskRequest) -> str:
+    if body.raw:
+        return body.prompt
+    if body.system:
+        return f"[System Instructions]\n{body.system.strip()}\n\n[User Request]\n{body.prompt}"
+    return f"{API_SYSTEM_PROMPT}\n\n[User Request]\n{body.prompt}"
 
 
 # ── SSE helpers ────────────────────────────────────────────────────────────────
@@ -38,16 +54,22 @@ def sse_event(data: dict, event: str = "message") -> str:
 
 
 async def _answer(app, site: str, body: AskRequest, info: dict):
-    """The answer's chunks. With a session: continue its chat on this site, else start
-    one (never the tab's current chat), and remember the chat the answer landed in."""
-    chat_id, new_chat = body.chat_id, body.new_chat
+    """The answer's chunks.
+    - With session: continue its chat on this site, else start one.
+    - With chat_id: continue that specific chat.
+    - Otherwise: start a new chat by default (when new_chat is None or True).
+    """
+    chat_id = body.chat_id
+    new_chat = bool(body.new_chat) if body.new_chat is not None else (chat_id is None and not body.session)
     remembered = None
-    if body.session and not chat_id and not new_chat:
+    if body.session and not chat_id and not body.new_chat:
         remembered = app.state.sessions.get(body.session)["chats"].get(site)
         chat_id, new_chat = remembered, remembered is None
 
+    prompt_text = _format_prompt(body)
+
     try:
-        async for chunk in app.state.browser.ask_stream(site, body.prompt, new_chat, chat_id, info):
+        async for chunk in app.state.browser.ask_stream(site, prompt_text, new_chat, chat_id, info):
             yield chunk
     except RuntimeError as exc:
         # The remembered chat was deleted on the site: start the session's chat afresh.
@@ -55,7 +77,7 @@ async def _answer(app, site: str, body: AskRequest, info: dict):
         if not (remembered and "not found" in str(exc)):
             raise
         logger.warning("Session %s: %s chat %s is gone, starting a new one", body.session, site, remembered)
-        async for chunk in app.state.browser.ask_stream(site, body.prompt, True, None, info):
+        async for chunk in app.state.browser.ask_stream(site, prompt_text, True, None, info):
             yield chunk
 
     if body.session and info.get("chat_id"):
@@ -172,3 +194,36 @@ async def health(request: Request, check_login: bool = False):
         for k, v in (await browser.login_status()).items():
             out["sites"][k].update(v)
     return out
+
+
+@router.get("/api", summary="API contract summary and usage examples")
+async def api_guide(request: Request):
+    base = str(request.base_url).rstrip("/")
+    return {
+        "base_url": base,
+        "docs_url": f"{base}/docs",
+        "behavior": {
+            "new_chat_default": "Requests without chat_id or session automatically open a new chat and return chat_id.",
+            "api_mode_default": "Requests use a direct API-LLM system prompt by default. Pass system='...' to customize, or raw=true to disable.",
+        },
+        "endpoints": {
+            "POST /ask": "Prompt default provider (JSON). Body: {prompt, provider?, system?, raw?, chat_id?, new_chat?, session?}",
+            "POST /ask/stream": "Prompt default provider (SSE stream: start -> message -> done | error)",
+            "POST /{site}/ask": "Prompt chatgpt or claude specifically (JSON)",
+            "POST /{site}/ask/stream": "Prompt chatgpt or claude specifically (SSE stream)",
+            "GET /{site}/chats": "List live account chats (?limit=50&q=search)",
+            "GET /{site}/chats/{chat_id}": "Read a chat's title and message history",
+            "PATCH /{site}/chats/{chat_id}": "Rename a chat ({title})",
+            "DELETE /{site}/chats/{chat_id}": "Delete a chat",
+            "GET /usage": "Account quota for both sites (?refresh=true)",
+            "GET /sessions": "List named sessions",
+            "DELETE /sessions/{name}": "Forget a named session",
+            "GET /health": "Server & browser status (?check_login=true)",
+        },
+        "examples": {
+            "new_api_call": f'curl -s {base}/claude/ask -H "Content-Type: application/json" -d \'{{"prompt":"Return 3 JSON tags for TypeScript"}}\'',
+            "continue_chat": f'curl -s {base}/claude/ask -H "Content-Type: application/json" -d \'{{"prompt":"Make them lowercase","chat_id":"<id>"}}\'',
+            "custom_system": f'curl -s {base}/chatgpt/ask -H "Content-Type: application/json" -d \'{{"system":"Reply only in SQL","prompt":"Top 5 users by orders"}}\'',
+            "sse_stream": f'curl -N {base}/claude/ask/stream -H "Content-Type: application/json" -d \'{{"prompt":"Explain Raft in 4 bullets"}}\'',
+        },
+    }

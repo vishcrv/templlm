@@ -16,8 +16,8 @@ const inline = (s, base) => s
 const visible = t => t.replace(/`|\*\*/g, "").length;
 
 // Word-wrap to the terminal, hanging-indented under `first`; inline spans stay whole
-function wrap(text, first, rest, base) {
-  const max = width() - 1, out = [];
+function wrap(text, first, rest, base, max = width() - 1) {
+  const out = [];
   let line = first, len = stripAnsi(first).length;
   for (const tok of text.match(/`[^`]*`|\*\*.+?\*\*|\S+/g) || []) {
     const n = visible(tok);
@@ -33,14 +33,15 @@ function wrap(text, first, rest, base) {
   return out.join("\n") + "\n";
 }
 
-function createRenderer(write = s => process.stdout.write(s)) {
+function createRenderer(write = s => process.stdout.write(s), maxWidth = null) {
+  const w = () => maxWidth || width();
   // gap: force one blank line next (after headings and code boxes, whatever the source had)
   let buf = "", fence = null, blank = false, gap = false, prevList = false, wrote = false;
 
   function line(l) {
     if (fence !== null) {
       if (/^```\s*$/.test(l)) {
-        write(`${M}${c.surface}╰${"─".repeat(Math.min(40, width() - 6))}${c.reset}\n`);
+        write(`${M}${c.surface}╰${"─".repeat(Math.min(40, w() - 6))}${c.reset}\n`);
         fence = null;
         gap = true;
       } else {
@@ -61,7 +62,7 @@ function createRenderer(write = s => process.stdout.write(s)) {
     if ((m = l.match(/^```\s*([\w+#.-]*)/))) {
       fence = m[1];
       const label = fence ? ` ${fence} ` : "";
-      write(`${M}${c.surface}╭─${c.reset}${c.subtext}${label}${c.reset}${c.surface}${"─".repeat(Math.max(2, Math.min(40, width() - 8) - label.length))}${c.reset}\n`);
+      write(`${M}${c.surface}╭─${c.reset}${c.subtext}${label}${c.reset}${c.surface}${"─".repeat(Math.max(2, Math.min(40, w() - 8) - label.length))}${c.reset}\n`);
     } else if ((m = l.match(/^(#{1,6})\s+(.*)/))) {
       const col = m[1].length <= 2 ? c.mauve : c.blue;
       write(`${M}${c.bold}${col}${inline(m[2], c.bold + col)}${c.reset}\n`);
@@ -69,12 +70,12 @@ function createRenderer(write = s => process.stdout.write(s)) {
     } else if (item) {
       const pad    = M + " ".repeat(item[1].length);
       const marker = item[2] ? I.bullet : `${item[3]}.`;
-      wrap(item[4], `${pad}${c.mauve}${marker}${c.reset} `, pad + " ".repeat(marker.length + 1), c.text)
+      wrap(item[4], `${pad}${c.mauve}${marker}${c.reset} `, pad + " ".repeat(marker.length + 1), c.text, w() - 1)
         .split("\n").forEach((s, i, a) => i < a.length - 1 && write(s + "\n"));
     } else if ((m = l.match(/^>\s?(.*)/))) {
-      write(wrap(m[1], `${M}${c.surface}▍${c.reset} `, `${M}${c.surface}▍${c.reset} `, c.italic + c.subtext));
+      write(wrap(m[1], `${M}${c.surface}▍${c.reset} `, `${M}${c.surface}▍${c.reset} `, c.italic + c.subtext, w() - 1));
     } else {
-      write(wrap(l.trim(), M, M, c.text));
+      write(wrap(l.trim(), M, M, c.text, w() - 1));
     }
   }
 
@@ -92,7 +93,15 @@ function createRenderer(write = s => process.stdout.write(s)) {
   };
 }
 
-module.exports = { createRenderer };
+function renderLines(md, maxWidth = null) {
+  let out = "";
+  const r = createRenderer(s => { out += s; }, maxWidth);
+  r.push(md || "");
+  r.end();
+  return out.replace(/\n$/, "").split("\n");
+}
+
+module.exports = { createRenderer, renderLines };
 
 if (require.main === module) {
   // Self-check: render a sample and assert the structure survives

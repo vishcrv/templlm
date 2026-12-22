@@ -53,22 +53,28 @@ function detectChrome() {
   return null;
 }
 
-function launchChrome(chromePath) {
-  const child = spawn(chromePath, [
+function launchChrome(chromePath, visible = false) {
+  const args = [
     `--remote-debugging-port=${CDP_PORT}`,
     `--user-data-dir=${profileDir()}`,
-  ], { detached: true, stdio: "ignore", windowsHide: false });
+  ];
+  if (!visible) args.push("--start-minimized");
+  const child = spawn(chromePath, args, {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: !visible,
+  });
   child.on("error", () => {}); // missing binary: ensureBrowser's port poll reports it
   child.unref();
 }
 
-async function ensureBrowser() {
+async function ensureBrowser({ visible = false } = {}) {
   if (await isPortOpen(CDP_PORT)) return true;
 
   const chromePath = detectChrome();
   if (!chromePath) return false;
 
-  launchChrome(chromePath);
+  launchChrome(chromePath, visible);
 
   for (let i = 0; i < 20; i++) {
     await new Promise(r => setTimeout(r, 500));

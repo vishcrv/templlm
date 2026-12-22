@@ -7,7 +7,7 @@ const { detectChrome, ensureBrowser, openTab, isPortOpen, CDP_PORT } = require("
 const { ensureDeps, startServer, api, PORT } = require("./deps");
 const { killServer } = require("./status");
 const { HOME, migrate, profileDir, readEnv, setEnv } = require("./home");
-const { c, I, prompt, confirm } = require("./ui");
+const { c, I, LOGO, prompt, confirm, spinner } = require("./ui");
 
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
 const SITES   = [
@@ -32,14 +32,14 @@ async function choose(rl, question, options, def = 0) {
   }
 }
 
-const step = (n, text) => console.log(`\n${c.bold}${n}. ${text}${c.reset}`);
+const step = (n, text) => console.log(`\n  ${c.bold}${c.mauve}${n}.${c.reset} ${c.bold}${c.text}${text}${c.reset}`);
 
 async function run() {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   rl.on("close", () => process.exit(0));
   migrate();
 
-  console.log(`\n${c.bold}${c.cyan}templlm setup${c.reset}  ${c.dim}config: ${HOME}${c.reset}`);
+  console.log(`\n  ${LOGO[0]}\n  ${LOGO[1]}  ${c.dim}setup · ${HOME}${c.reset}`);
 
   // ── 1. Python + packages (installed now so the first prompt is fast) ──
   step(1, "Python");
@@ -63,19 +63,25 @@ async function run() {
   if (modeIdx === 0) {
     const chrome = detectChrome();
     if (!chrome) {
-      console.log(`${err}  Chrome not found. Install it: https://google.com/chrome`);
+      console.log(`  ${err}  Chrome not found. Install it: https://google.com/chrome`);
       rl.close(); return;
     }
-    if (!(await ensureBrowser())) {
-      console.log(`${err}  Could not start Chrome. Start it yourself, then re-run init:`);
-      console.log(`   ${c.cyan}"${chrome}" --remote-debugging-port=${CDP_PORT} --user-data-dir="${profileDir()}"${c.reset}`);
+    console.log(`\n  ${c.dim}${I.info} templlm will open its own Chrome window (CDP) so you can log in${c.reset}`);
+    console.log(`  ${c.dim}  to ChatGPT and/or Claude. Your logins stay saved for future runs.${c.reset}\n`);
+    if (!(await confirm(rl, "  Open templlm's Chrome window now to log in?", true))) {
+      console.log(`  ${warn}  Setup paused. Re-run ${c.cyan}templlm init${c.reset} when ready to log in.`);
+      rl.close(); return;
+    }
+    if (!(await ensureBrowser({ visible: true }))) {
+      console.log(`  ${err}  Could not start Chrome. Start it yourself, then re-run init:`);
+      console.log(`     ${c.cyan}"${chrome}" --remote-debugging-port=${CDP_PORT} --user-data-dir="${profileDir()}"${c.reset}`);
       rl.close(); return;
     }
     setEnv("CDP_URL", CDP_URL);
     for (const s of SITES) await openTab(s.login);
-    console.log(`${ok}  Chrome is open with ChatGPT and Claude tabs ${c.dim}(profile: ${profileDir()})${c.reset}`);
-    console.log(`\n   Log in to ${c.bold}one or both${c.reset} in that window. Logins are kept for next time.`);
-    await confirm(rl, "\nDone logging in?");
+    console.log(`  ${ok}  Chrome is open with ChatGPT and Claude tabs ${c.dim}(profile: ${profileDir()})${c.reset}`);
+    console.log(`  ${c.dim}   Log in to one or both in that window, then come back here.${c.reset}`);
+    await prompt(rl, `\n  ${c.bold}Press Enter once you've logged in...${c.reset} `);
   } else {
     setEnv("CDP_URL", "");
     console.log(`${ok}  Headless mode. templlm never logs in by itself: it needs a`);
@@ -91,13 +97,15 @@ async function run() {
   if (!(await startServer())) { rl.close(); return; }
   let ready;
   while (true) {
-    const health = await api("GET", "/health?check_login=true");
+    const spin = spinner("checking ChatGPT & Claude logins");
+    let health;
+    try { health = await api("GET", "/health?check_login=true"); } finally { spin.stop(); }
     ready = SITES.filter(s => health.sites?.[s.id]?.logged_in);
     for (const s of SITES) {
       const why = (health.sites?.[s.id]?.error || "").split(/ — |\. /)[0];
-      console.log(ready.includes(s) ? `${ok}  ${s.name} logged in` : `${err}  ${why || `${s.name} not logged in`}`);
+      console.log(ready.includes(s) ? `  ${ok}  ${s.name} logged in` : `  ${err}  ${why || `${s.name} not logged in`}`);
     }
-    if (ready.length === SITES.length || !(await confirm(rl, "\nFix that in the Chrome window and check again?", true))) break;
+    if (ready.length === SITES.length || !(await confirm(rl, "\n  Fix that in the Chrome window and check again?", true))) break;
   }
 
   // ── 4. Default site ──

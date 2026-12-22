@@ -79,4 +79,9 @@ async function confirm(rl, question, defaultYes = true) {
   return ans === "y" || ans === "yes";
 }
 
-module.exports = { c, I, SITES, siteTag, color, stripAnsi, width, spinner, prompt, confirm };
+const LOGO = [
+  `${c.bold}${c.mauve}▀█▀ █▀▀ █▀▄▀█ █▀█ █   █   █▀▄▀█${c.reset}`,
+  `${c.bold}${c.lavender} █  ██▄ █ ▀ █ █▀▀ █▄▄ █▄▄ █ ▀ █${c.reset}`,
+];
+
+module.exports = { c, I, SITES, LOGO, siteTag, color, stripAnsi, width, spinner, prompt, confirm };

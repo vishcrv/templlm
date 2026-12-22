@@ -18,8 +18,17 @@ class AskRequest(BaseModel):
         ..., min_length=1, max_length=100000,
         description="The prompt to send",
     )
-    new_chat: bool = Field(
-        False, description="If true, start a new chat instead of continuing the current one",
+    system: Optional[str] = Field(
+        None, max_length=20000,
+        description="Optional system instructions; overrides the default API-mode prompt",
+    )
+    raw: bool = Field(
+        False,
+        description="If true, send prompt as-is without the API-LLM system prompt (used by interactive chat)",
+    )
+    new_chat: Optional[bool] = Field(
+        None,
+        description="Start a new chat. Defaults to true when neither chat_id nor session is provided",
     )
     chat_id: Optional[str] = Field(
         None, pattern=r"^[\w-]{1,100}$",
@@ -30,8 +39,12 @@ class AskRequest(BaseModel):
     )
     session: Optional[str] = Field(
         None, pattern=r"^[A-Za-z0-9_][\w.-]{0,63}$",
-        description="Named session: continue this session's chat on the site (new_chat restarts it)",
+        description="Named session: continue this session's chat on the site (new_chat=true restarts it)",
     )
+
+
+class RenameChatRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200, description="New title for the chat")
 
 
 class AskResponse(BaseModel):
