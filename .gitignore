@@ -3,6 +3,7 @@
 __pycache__
 session.json
 *.png
+!assets/*.png
 ./context/*
 chrome_profile/
 logs/
