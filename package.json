@@ -1,7 +1,7 @@
 {
   "name": "templlm",
   "version": "1.1.0",
-  "description": "ChatGPT and Claude CLI + local REST API with no API key: use your logged-in chatgpt.com and claude.ai from the terminal and from code",
+  "description": "ChatGPT and Claude as a local REST API with no API key: your logged-in chatgpt.com and claude.ai tabs exposed as localhost endpoints, plus a terminal chat",
   "author": "vishcrv",
   "license": "MIT",
   "repository": {

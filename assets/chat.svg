@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="896" height="660" viewBox="0 0 896 660" role="img" aria-label="templlm · full-screen chat">
+<rect width="896" height="660" rx="12" fill="#1e1e2e"/>
+<rect width="896" height="32" rx="12" fill="#181825"/><rect y="20" width="896" height="12" fill="#181825"/>
+<circle cx="20" cy="16" r="6" fill="#f38ba8"/><circle cx="40" cy="16" r="6" fill="#f9e2af"/><circle cx="60" cy="16" r="6" fill="#a6e3a1"/>
+<text x="448" y="21" fill="#7f849c" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">templlm · full-screen chat</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" xml:space="preserve">
+<rect x="18.0" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="26.6" y="44" width="77.4" height="20" fill="#cba6f7"/>
+<text x="26.6" y="59" fill="#11111b" font-weight="700" textLength="77.4" lengthAdjust="spacingAndGlyphs"> templlm </text>
+<rect x="104.0" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="112.6" y="44" width="68.8" height="20" fill="#fab387"/>
+<text x="112.6" y="59" fill="#11111b" font-weight="700" textLength="68.8" lengthAdjust="spacingAndGlyphs"> Claude </text>
+<rect x="181.4" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="190.0" y="44" width="68.8" height="20" fill="#181825"/>
+<text x="190.0" y="59" fill="#b4befe" textLength="68.8" lengthAdjust="spacingAndGlyphs">◆ my-app</text>
+<rect x="258.8" y="44" width="352.6" height="20" fill="#181825"/>
+<text x="258.8" y="59" fill="#cdd6f4" textLength="352.6" lengthAdjust="spacingAndGlyphs">  how do I retry a fetch with exponenti… </text>
+<rect x="611.4" y="44" width="68.8" height="20" fill="#181825"/>
+<text x="611.4" y="59" fill="#7f849c" textLength="68.8" lengthAdjust="spacingAndGlyphs">4f1c9a2e</text>
+<rect x="680.2" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="688.8" y="44" width="25.8" height="20" fill="#181825"/>
+<text x="688.8" y="59" fill="#a6e3a1" textLength="25.8" lengthAdjust="spacingAndGlyphs">23%</text>
+<rect x="714.6" y="44" width="51.6" height="20" fill="#181825"/>
+<text x="714.6" y="59" fill="#7f849c" textLength="51.6" lengthAdjust="spacingAndGlyphs"> of 5h</text>
+<rect x="766.2" y="44" width="17.2" height="20" fill="#181825"/>
+<rect x="783.4" y="44" width="8.6" height="20" fill="#181825"/>
+<text x="783.4" y="59" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="792.0" y="44" width="17.2" height="20" fill="#181825"/>
+<rect x="809.2" y="44" width="8.6" height="20" fill="#181825"/>
+<text x="809.2" y="59" fill="#a6e3a1" textLength="8.6" lengthAdjust="spacingAndGlyphs">●</text>
+<rect x="817.8" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="826.4" y="44" width="43.0" height="20" fill="#181825"/>
+<text x="826.4" y="59" fill="#7f849c" textLength="43.0" lengthAdjust="spacingAndGlyphs">ready</text>
+<rect x="869.4" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="35.2" y="84" width="8.6" height="20" fill="#313244"/>
+<text x="35.2" y="99" fill="#b4befe" textLength="8.6" lengthAdjust="spacingAndGlyphs">▌</text>
+<rect x="43.8" y="84" width="825.6" height="20" fill="#313244"/>
+<text x="43.8" y="99" fill="#cdd6f4" textLength="825.6" lengthAdjust="spacingAndGlyphs"> how do I retry a fetch with exponential backoff in TypeScript?                                 </text>
+<text x="35.2" y="139" fill="#fab387" textLength="8.6" lengthAdjust="spacingAndGlyphs">●</text>
+<text x="52.4" y="139" fill="#cdd6f4" font-weight="700" textLength="51.6" lengthAdjust="spacingAndGlyphs">Claude</text>
+<text x="121.2" y="139" fill="#7f849c" textLength="43.0" lengthAdjust="spacingAndGlyphs">04:34</text>
+<text x="18.0" y="159" fill="#cdd6f4" textLength="60.2" lengthAdjust="spacingAndGlyphs">  Wrap </text>
+<rect x="78.2" y="144" width="43.0" height="20" fill="#313244"/>
+<text x="78.2" y="159" fill="#fab387" textLength="43.0" lengthAdjust="spacingAndGlyphs">fetch</text>
+<text x="121.2" y="159" fill="#cdd6f4" textLength="756.8" lengthAdjust="spacingAndGlyphs"> in a loop that waits twice as long after each failure:                                 </text>
+<text x="35.2" y="199" fill="#45475a" textLength="17.2" lengthAdjust="spacingAndGlyphs">╭─</text>
+<text x="52.4" y="199" fill="#a6adc8" textLength="34.4" lengthAdjust="spacingAndGlyphs"> ts </text>
+<text x="86.8" y="199" fill="#45475a" textLength="309.6" lengthAdjust="spacingAndGlyphs">────────────────────────────────────</text>
+<text x="35.2" y="219" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="219" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs"> async function fetchRetry(url: string, tries = 4): Promise&lt;Response&gt; {                          </text>
+<text x="35.2" y="239" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="239" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs">   for (let i = 0; ; i++) {                                                                      </text>
+<text x="35.2" y="259" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="259" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs">     const res = await fetch(url).catch(() =&gt; null);                                             </text>
+<text x="35.2" y="279" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="279" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs">     if (res?.ok || i === tries - 1) return res ?? Promise.reject("offline");                    </text>
+<text x="35.2" y="299" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="299" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs">     await new Promise(r =&gt; setTimeout(r, 2 ** i * 250));                                        </text>
+<text x="35.2" y="319" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="319" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs">   }                                                                                             </text>
+<text x="35.2" y="339" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="43.8" y="339" fill="#cdd6f4" textLength="834.2" lengthAdjust="spacingAndGlyphs"> }                                                                                               </text>
+<text x="35.2" y="359" fill="#45475a" textLength="352.6" lengthAdjust="spacingAndGlyphs">╰────────────────────────────────────────</text>
+<text x="35.2" y="399" fill="#cba6f7" textLength="8.6" lengthAdjust="spacingAndGlyphs">•</text>
+<text x="43.8" y="399" fill="#cdd6f4" textLength="94.6" lengthAdjust="spacingAndGlyphs"> Delays go </text>
+<text x="138.4" y="399" fill="#cdd6f4" font-weight="700" textLength="163.4" lengthAdjust="spacingAndGlyphs">250 ms, 500 ms, 1 s</text>
+<text x="301.8" y="399" fill="#cdd6f4" textLength="576.2" lengthAdjust="spacingAndGlyphs">, then it gives up.                                                </text>
+<text x="35.2" y="419" fill="#cba6f7" textLength="8.6" lengthAdjust="spacingAndGlyphs">•</text>
+<text x="43.8" y="419" fill="#cdd6f4" textLength="111.8" lengthAdjust="spacingAndGlyphs"> Add jitter (</text>
+<rect x="155.6" y="404" width="129.0" height="20" fill="#313244"/>
+<text x="155.6" y="419" fill="#fab387" textLength="129.0" lengthAdjust="spacingAndGlyphs">* Math.random()</text>
+<text x="284.6" y="419" fill="#cdd6f4" textLength="593.4" lengthAdjust="spacingAndGlyphs">) if many clients retry at once.                                     </text>
+<text x="35.2" y="439" fill="#7f849c" textLength="129.0" lengthAdjust="spacingAndGlyphs">2.3s · 87 words</text>
+<text x="35.2" y="579" fill="#b4befe" textLength="17.2" lengthAdjust="spacingAndGlyphs">╭─</text>
+<text x="61.0" y="579" fill="#fab387" textLength="68.8" lengthAdjust="spacingAndGlyphs">● Claude</text>
+<text x="138.4" y="579" fill="#b4befe" textLength="619.2" lengthAdjust="spacingAndGlyphs">────────────────────────────────────────────────────────────────────────</text>
+<text x="766.2" y="579" fill="#b4befe" textLength="68.8" lengthAdjust="spacingAndGlyphs">◆ my-app</text>
+<text x="843.6" y="579" fill="#b4befe" textLength="17.2" lengthAdjust="spacingAndGlyphs">─╮</text>
+<text x="35.2" y="599" fill="#b4befe" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="52.4" y="599" fill="#fab387" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">❯</text>
+<text x="69.6" y="599" fill="#7f849c" textLength="438.6" lengthAdjust="spacingAndGlyphs">Ask Claude anything · / commands · ! shell · ? keys</text>
+<text x="852.2" y="599" fill="#b4befe" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="619" fill="#b4befe" textLength="627.8" lengthAdjust="spacingAndGlyphs">╰────────────────────────────────────────────────────────────────────────</text>
+<text x="671.6" y="619" fill="#7f849c" textLength="163.4" lengthAdjust="spacingAndGlyphs">⏎ send · ^J newline</text>
+<text x="843.6" y="619" fill="#b4befe" textLength="17.2" lengthAdjust="spacingAndGlyphs">─╯</text>
+<rect x="35.2" y="624" width="25.8" height="20" fill="#313244"/>
+<text x="35.2" y="639" fill="#cdd6f4" textLength="25.8" lengthAdjust="spacingAndGlyphs"> ? </text>
+<text x="69.6" y="639" fill="#7f849c" textLength="34.4" lengthAdjust="spacingAndGlyphs">keys</text>
+<rect x="121.2" y="624" width="25.8" height="20" fill="#313244"/>
+<text x="121.2" y="639" fill="#cdd6f4" textLength="25.8" lengthAdjust="spacingAndGlyphs"> / </text>
+<text x="155.6" y="639" fill="#7f849c" textLength="68.8" lengthAdjust="spacingAndGlyphs">commands</text>
+<rect x="241.6" y="624" width="25.8" height="20" fill="#313244"/>
+<text x="241.6" y="639" fill="#cdd6f4" textLength="25.8" lengthAdjust="spacingAndGlyphs"> ! </text>
+<text x="276.0" y="639" fill="#7f849c" textLength="43.0" lengthAdjust="spacingAndGlyphs">shell</text>
+<rect x="336.2" y="624" width="34.4" height="20" fill="#313244"/>
+<text x="336.2" y="639" fill="#cdd6f4" textLength="34.4" lengthAdjust="spacingAndGlyphs"> ^P </text>
+<text x="379.2" y="639" fill="#7f849c" textLength="60.2" lengthAdjust="spacingAndGlyphs">history</text>
+<rect x="456.6" y="624" width="51.6" height="20" fill="#313244"/>
+<text x="456.6" y="639" fill="#cdd6f4" textLength="51.6" lengthAdjust="spacingAndGlyphs"> PgUp </text>
+<text x="516.8" y="639" fill="#7f849c" textLength="51.6" lengthAdjust="spacingAndGlyphs">scroll</text>
+<rect x="585.6" y="624" width="34.4" height="20" fill="#313244"/>
+<text x="585.6" y="639" fill="#cdd6f4" textLength="34.4" lengthAdjust="spacingAndGlyphs"> ^C </text>
+<text x="628.6" y="639" fill="#7f849c" textLength="34.4" lengthAdjust="spacingAndGlyphs">quit</text>
+</g>
+</svg>

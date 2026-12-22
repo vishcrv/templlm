@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="896" height="660" viewBox="0 0 896 660" role="img" aria-label="templlm · command palette">
+<rect width="896" height="660" rx="12" fill="#1e1e2e"/>
+<rect width="896" height="32" rx="12" fill="#181825"/><rect y="20" width="896" height="12" fill="#181825"/>
+<circle cx="20" cy="16" r="6" fill="#f38ba8"/><circle cx="40" cy="16" r="6" fill="#f9e2af"/><circle cx="60" cy="16" r="6" fill="#a6e3a1"/>
+<text x="448" y="21" fill="#7f849c" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">templlm · command palette</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" xml:space="preserve">
+<rect x="18.0" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="26.6" y="44" width="77.4" height="20" fill="#cba6f7"/>
+<text x="26.6" y="59" fill="#11111b" font-weight="700" textLength="77.4" lengthAdjust="spacingAndGlyphs"> templlm </text>
+<rect x="104.0" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="112.6" y="44" width="68.8" height="20" fill="#fab387"/>
+<text x="112.6" y="59" fill="#11111b" font-weight="700" textLength="68.8" lengthAdjust="spacingAndGlyphs"> Claude </text>
+<rect x="181.4" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="190.0" y="44" width="68.8" height="20" fill="#181825"/>
+<text x="190.0" y="59" fill="#b4befe" textLength="68.8" lengthAdjust="spacingAndGlyphs">◆ my-app</text>
+<rect x="258.8" y="44" width="430.0" height="20" fill="#181825"/>
+<text x="258.8" y="59" fill="#cdd6f4" textLength="430.0" lengthAdjust="spacingAndGlyphs">  New chat                                        </text>
+<rect x="688.8" y="44" width="25.8" height="20" fill="#181825"/>
+<text x="688.8" y="59" fill="#a6e3a1" textLength="25.8" lengthAdjust="spacingAndGlyphs">23%</text>
+<rect x="714.6" y="44" width="51.6" height="20" fill="#181825"/>
+<text x="714.6" y="59" fill="#7f849c" textLength="51.6" lengthAdjust="spacingAndGlyphs"> of 5h</text>
+<rect x="766.2" y="44" width="17.2" height="20" fill="#181825"/>
+<rect x="783.4" y="44" width="8.6" height="20" fill="#181825"/>
+<text x="783.4" y="59" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="792.0" y="44" width="17.2" height="20" fill="#181825"/>
+<rect x="809.2" y="44" width="8.6" height="20" fill="#181825"/>
+<text x="809.2" y="59" fill="#a6e3a1" textLength="8.6" lengthAdjust="spacingAndGlyphs">●</text>
+<rect x="817.8" y="44" width="8.6" height="20" fill="#181825"/>
+<rect x="826.4" y="44" width="43.0" height="20" fill="#181825"/>
+<text x="826.4" y="59" fill="#7f849c" textLength="43.0" lengthAdjust="spacingAndGlyphs">ready</text>
+<rect x="869.4" y="44" width="8.6" height="20" fill="#181825"/>
+<text x="310.4" y="99" fill="#cba6f7" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="319.0" y="99" fill="#cea8f6" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="327.6" y="99" fill="#d1aaf5" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▀ </text>
+<text x="344.8" y="99" fill="#d6adf3" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="353.4" y="99" fill="#d9aff2" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="362.0" y="99" fill="#dcb1f1" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▀ </text>
+<text x="379.2" y="99" fill="#e1b5ee" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="387.8" y="99" fill="#e4b7ed" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="396.4" y="99" fill="#e7b9ec" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="405.0" y="99" fill="#eabbeb" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="413.6" y="99" fill="#edbcea" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">█ </text>
+<text x="430.8" y="99" fill="#f2c0e8" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="439.4" y="99" fill="#f5c2e7" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="448.0" y="99" fill="#eec1e8" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">█ </text>
+<text x="465.2" y="99" fill="#dfbfeb" font-weight="700" textLength="34.4" lengthAdjust="spacingAndGlyphs">█   </text>
+<text x="499.6" y="99" fill="#c3bbf0" font-weight="700" textLength="34.4" lengthAdjust="spacingAndGlyphs">█   </text>
+<text x="534.0" y="99" fill="#a6b8f5" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="542.6" y="99" fill="#9fb7f6" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="551.2" y="99" fill="#97b6f7" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="559.8" y="99" fill="#90b5f9" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="568.4" y="99" fill="#89b4fa" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="319.0" y="119" fill="#cea8f6" font-weight="700" textLength="25.8" lengthAdjust="spacingAndGlyphs">█  </text>
+<text x="344.8" y="119" fill="#d6adf3" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="353.4" y="119" fill="#d9aff2" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="362.0" y="119" fill="#dcb1f1" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▄ </text>
+<text x="379.2" y="119" fill="#e1b5ee" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">█ </text>
+<text x="396.4" y="119" fill="#e7b9ec" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▀ </text>
+<text x="413.6" y="119" fill="#edbcea" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">█ </text>
+<text x="430.8" y="119" fill="#f2c0e8" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="439.4" y="119" fill="#f5c2e7" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▀</text>
+<text x="448.0" y="119" fill="#eec1e8" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▀ </text>
+<text x="465.2" y="119" fill="#dfbfeb" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="473.8" y="119" fill="#d8beec" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="482.4" y="119" fill="#d1bded" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▄ </text>
+<text x="499.6" y="119" fill="#c3bbf0" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="508.2" y="119" fill="#bbbbf1" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">▄</text>
+<text x="516.8" y="119" fill="#b4baf2" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▄ </text>
+<text x="534.0" y="119" fill="#a6b8f5" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">█ </text>
+<text x="551.2" y="119" fill="#97b6f7" font-weight="700" textLength="17.2" lengthAdjust="spacingAndGlyphs">▀ </text>
+<text x="568.4" y="119" fill="#89b4fa" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">█</text>
+<text x="267.4" y="159" fill="#a6adc8" textLength="283.8" lengthAdjust="spacingAndGlyphs">ChatGPT &amp; Claude in your terminal</text>
+<text x="568.4" y="159" fill="#7f849c" textLength="51.6" lengthAdjust="spacingAndGlyphs">v1.1.0</text>
+<rect x="319.0" y="184" width="68.8" height="20" fill="#fab387"/>
+<text x="319.0" y="199" fill="#11111b" font-weight="700" textLength="68.8" lengthAdjust="spacingAndGlyphs"> Claude </text>
+<text x="405.0" y="199" fill="#b4befe" textLength="68.8" lengthAdjust="spacingAndGlyphs">◆ my-app</text>
+<text x="491.0" y="199" fill="#a6e3a1" textLength="25.8" lengthAdjust="spacingAndGlyphs">23%</text>
+<text x="516.8" y="199" fill="#7f849c" textLength="51.6" lengthAdjust="spacingAndGlyphs"> of 5h</text>
+<text x="164.2" y="259" fill="#cba6f7" textLength="77.4" lengthAdjust="spacingAndGlyphs">/resume  </text>
+<text x="241.6" y="259" fill="#a6adc8" textLength="189.2" lengthAdjust="spacingAndGlyphs">open a past chat      </text>
+<text x="448.0" y="259" fill="#cba6f7" textLength="77.4" lengthAdjust="spacingAndGlyphs">/usage   </text>
+<text x="525.4" y="259" fill="#a6adc8" textLength="189.2" lengthAdjust="spacingAndGlyphs">quota bars            </text>
+<text x="164.2" y="279" fill="#cba6f7" textLength="77.4" lengthAdjust="spacingAndGlyphs">/new     </text>
+<text x="241.6" y="279" fill="#a6adc8" textLength="189.2" lengthAdjust="spacingAndGlyphs">fresh chat            </text>
+<text x="448.0" y="279" fill="#cba6f7" textLength="77.4" lengthAdjust="spacingAndGlyphs">/session </text>
+<text x="525.4" y="279" fill="#a6adc8" textLength="189.2" lengthAdjust="spacingAndGlyphs">named session         </text>
+<text x="164.2" y="299" fill="#cba6f7" textLength="77.4" lengthAdjust="spacingAndGlyphs">!cmd     </text>
+<text x="241.6" y="299" fill="#a6adc8" textLength="189.2" lengthAdjust="spacingAndGlyphs">run in powershell     </text>
+<text x="448.0" y="299" fill="#cba6f7" textLength="77.4" lengthAdjust="spacingAndGlyphs">?        </text>
+<text x="525.4" y="299" fill="#a6adc8" textLength="189.2" lengthAdjust="spacingAndGlyphs">all shortcuts         </text>
+<text x="35.2" y="379" fill="#45475a" textLength="17.2" lengthAdjust="spacingAndGlyphs">╭─</text>
+<text x="52.4" y="379" fill="#7f849c" textLength="86.0" lengthAdjust="spacingAndGlyphs"> commands </text>
+<text x="138.4" y="379" fill="#45475a" textLength="464.4" lengthAdjust="spacingAndGlyphs">─────────────────────────────────────────────────────╮</text>
+<text x="35.2" y="399" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<rect x="52.4" y="384" width="17.2" height="20" fill="#313244"/>
+<text x="52.4" y="399" fill="#cba6f7" textLength="17.2" lengthAdjust="spacingAndGlyphs">❯ </text>
+<rect x="69.6" y="384" width="154.8" height="20" fill="#313244"/>
+<text x="69.6" y="399" fill="#cba6f7" font-weight="700" textLength="154.8" lengthAdjust="spacingAndGlyphs">/new              </text>
+<rect x="224.4" y="384" width="154.8" height="20" fill="#313244"/>
+<text x="224.4" y="399" fill="#7f849c" textLength="154.8" lengthAdjust="spacingAndGlyphs">Start a fresh chat</text>
+<rect x="379.2" y="384" width="215.0" height="20" fill="#313244"/>
+<rect x="594.2" y="384" width="8.6" height="20" fill="#313244"/>
+<text x="594.2" y="399" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="419" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="419" fill="#cdd6f4" font-weight="700" textLength="154.8" lengthAdjust="spacingAndGlyphs">/resume           </text>
+<text x="224.4" y="419" fill="#7f849c" textLength="326.8" lengthAdjust="spacingAndGlyphs">Search &amp; open a chat from your account</text>
+<text x="594.2" y="419" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="439" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="439" fill="#cdd6f4" font-weight="700" textLength="68.8" lengthAdjust="spacingAndGlyphs">/rename </text>
+<text x="138.4" y="439" fill="#7f849c" font-weight="700" textLength="86.0" lengthAdjust="spacingAndGlyphs">&lt;title&gt;   </text>
+<text x="224.4" y="439" fill="#7f849c" textLength="137.6" lengthAdjust="spacingAndGlyphs">Rename this chat</text>
+<text x="594.2" y="439" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="459" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="459" fill="#cdd6f4" font-weight="700" textLength="154.8" lengthAdjust="spacingAndGlyphs">/delete           </text>
+<text x="224.4" y="459" fill="#7f849c" textLength="292.4" lengthAdjust="spacingAndGlyphs">Delete this chat from your account</text>
+<text x="594.2" y="459" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="479" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="479" fill="#cdd6f4" font-weight="700" textLength="154.8" lengthAdjust="spacingAndGlyphs">/copy             </text>
+<text x="224.4" y="479" fill="#7f849c" textLength="318.2" lengthAdjust="spacingAndGlyphs">Copy the last answer to the clipboard</text>
+<text x="594.2" y="479" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="499" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="499" fill="#cdd6f4" font-weight="700" textLength="68.8" lengthAdjust="spacingAndGlyphs">/export </text>
+<text x="138.4" y="499" fill="#7f849c" font-weight="700" textLength="86.0" lengthAdjust="spacingAndGlyphs">&lt;file&gt;    </text>
+<text x="224.4" y="499" fill="#7f849c" textLength="283.8" lengthAdjust="spacingAndGlyphs">Save this chat as a markdown file</text>
+<text x="594.2" y="499" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="519" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="519" fill="#cdd6f4" font-weight="700" textLength="77.4" lengthAdjust="spacingAndGlyphs">/session </text>
+<text x="147.0" y="519" fill="#7f849c" font-weight="700" textLength="77.4" lengthAdjust="spacingAndGlyphs">&lt;name&gt;   </text>
+<text x="224.4" y="519" fill="#7f849c" textLength="326.8" lengthAdjust="spacingAndGlyphs">Use a named session  (off to leave it)</text>
+<text x="594.2" y="519" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="539" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="69.6" y="539" fill="#cdd6f4" font-weight="700" textLength="154.8" lengthAdjust="spacingAndGlyphs">/claude           </text>
+<text x="224.4" y="539" fill="#7f849c" textLength="137.6" lengthAdjust="spacingAndGlyphs">Switch to Claude</text>
+<text x="594.2" y="539" fill="#45475a" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="559" fill="#45475a" textLength="567.6" lengthAdjust="spacingAndGlyphs">╰────────────────────────────────────────────────────────────────╯</text>
+<text x="35.2" y="579" fill="#b4befe" textLength="17.2" lengthAdjust="spacingAndGlyphs">╭─</text>
+<text x="61.0" y="579" fill="#fab387" textLength="68.8" lengthAdjust="spacingAndGlyphs">● Claude</text>
+<text x="138.4" y="579" fill="#b4befe" textLength="619.2" lengthAdjust="spacingAndGlyphs">────────────────────────────────────────────────────────────────────────</text>
+<text x="766.2" y="579" fill="#b4befe" textLength="68.8" lengthAdjust="spacingAndGlyphs">◆ my-app</text>
+<text x="843.6" y="579" fill="#b4befe" textLength="17.2" lengthAdjust="spacingAndGlyphs">─╮</text>
+<text x="35.2" y="599" fill="#b4befe" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="52.4" y="599" fill="#fab387" font-weight="700" textLength="8.6" lengthAdjust="spacingAndGlyphs">❯</text>
+<text x="61.0" y="599" fill="#cdd6f4" textLength="791.2" lengthAdjust="spacingAndGlyphs"> /                                                                                          </text>
+<text x="852.2" y="599" fill="#b4befe" textLength="8.6" lengthAdjust="spacingAndGlyphs">│</text>
+<text x="35.2" y="619" fill="#b4befe" textLength="627.8" lengthAdjust="spacingAndGlyphs">╰────────────────────────────────────────────────────────────────────────</text>
+<text x="671.6" y="619" fill="#7f849c" textLength="163.4" lengthAdjust="spacingAndGlyphs">⏎ send · ^J newline</text>
+<text x="843.6" y="619" fill="#b4befe" textLength="17.2" lengthAdjust="spacingAndGlyphs">─╯</text>
+<rect x="35.2" y="624" width="25.8" height="20" fill="#313244"/>
+<text x="35.2" y="639" fill="#cdd6f4" textLength="25.8" lengthAdjust="spacingAndGlyphs"> ? </text>
+<text x="69.6" y="639" fill="#7f849c" textLength="34.4" lengthAdjust="spacingAndGlyphs">keys</text>
+<rect x="121.2" y="624" width="25.8" height="20" fill="#313244"/>
+<text x="121.2" y="639" fill="#cdd6f4" textLength="25.8" lengthAdjust="spacingAndGlyphs"> / </text>
+<text x="155.6" y="639" fill="#7f849c" textLength="68.8" lengthAdjust="spacingAndGlyphs">commands</text>
+<rect x="241.6" y="624" width="25.8" height="20" fill="#313244"/>
+<text x="241.6" y="639" fill="#cdd6f4" textLength="25.8" lengthAdjust="spacingAndGlyphs"> ! </text>
+<text x="276.0" y="639" fill="#7f849c" textLength="43.0" lengthAdjust="spacingAndGlyphs">shell</text>
+<rect x="336.2" y="624" width="34.4" height="20" fill="#313244"/>
+<text x="336.2" y="639" fill="#cdd6f4" textLength="34.4" lengthAdjust="spacingAndGlyphs"> ^P </text>
+<text x="379.2" y="639" fill="#7f849c" textLength="60.2" lengthAdjust="spacingAndGlyphs">history</text>
+<rect x="456.6" y="624" width="51.6" height="20" fill="#313244"/>
+<text x="456.6" y="639" fill="#cdd6f4" textLength="51.6" lengthAdjust="spacingAndGlyphs"> PgUp </text>
+<text x="516.8" y="639" fill="#7f849c" textLength="51.6" lengthAdjust="spacingAndGlyphs">scroll</text>
+<rect x="585.6" y="624" width="34.4" height="20" fill="#313244"/>
+<text x="585.6" y="639" fill="#cdd6f4" textLength="34.4" lengthAdjust="spacingAndGlyphs"> ^C </text>
+<text x="628.6" y="639" fill="#7f849c" textLength="34.4" lengthAdjust="spacingAndGlyphs">quit</text>
+</g>
+</svg>

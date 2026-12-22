@@ -374,10 +374,14 @@ async function runTui(startSite, startSession) {
       : busy ? `${c.mauve}${SPIN[spinIdx]} ${busy.label}${c.reset} ${c.dim}${Math.floor((Date.now() - busy.t0) / 1000)}s${c.reset}`
       : `${c.green}●${c.reset} ${c.dim}ready${c.reset}`;
     sitePillCols = [12, 13 + SITES[site].name.length];   // after " " + 9-wide templlm pill + " "
-    const leftHdr = ` ${pill("templlm", bg.mauve)} ${pill(SITES[site].name, SITE_BG[site])}`
-      + `${session ? ` ${c.lavender}◆ ${session}${c.reset}` : ""}  ${c.text}${st.title}${c.reset}`
-      + `${st.chatId ? ` ${c.dim}${st.chatId.slice(0, 8)}${c.reset}` : ""}`;
     const rightHdr = `${q ? `${q}  ${c.surface}│${c.reset}  ` : ""}${status} `;
+    const pills = ` ${pill("templlm", bg.mauve)} ${pill(SITES[site].name, SITE_BG[site])}`
+      + `${session ? ` ${c.lavender}◆ ${session}${c.reset}` : ""}  `;
+    const idTag = st.chatId ? ` ${c.dim}${st.chatId.slice(0, 8)}${c.reset}` : "";
+    // the title gets whatever room is left, so the status on the right never falls off
+    const room = Math.max(3, cols - vlen(pills) - vlen(idTag) - vlen(rightHdr) - 1);
+    const title = st.title.length > room ? st.title.slice(0, room - 1) + "…" : st.title;
+    const leftHdr = `${pills}${c.text}${title}${c.reset}${idTag}`;
     const gap = Math.max(1, cols - vlen(leftHdr) - vlen(rightHdr));
     buf.push(`\x1b[1;1H${fitAnsi(onBg(leftHdr + " ".repeat(gap) + rightHdr, bg.mantle), cols)}`);
 
