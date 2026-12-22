@@ -19,7 +19,8 @@ const visible = t => t.replace(/`|\*\*/g, "").length;
 function wrap(text, first, rest, base, max = width() - 1) {
   const out = [];
   let line = first, len = stripAnsi(first).length;
-  for (const tok of text.match(/`[^`]*`|\*\*.+?\*\*|\S+/g) || []) {
+  // a word = run of non-space where `code` / **bold** spans stay whole, so "`x`." keeps its dot
+  for (const tok of text.match(/(?:`[^`]*`|\*\*.+?\*\*|[^\s`]|`)+/g) || []) {
     const n = visible(tok);
     if (len + n + 1 > max && len > stripAnsi(rest).length) {
       out.push(line);
@@ -107,12 +108,12 @@ if (require.main === module) {
   // Self-check: render a sample and assert the structure survives
   let out = "";
   const r = createRenderer(s => out += s);
-  const md = "## Title\n\nSome `code` and **bold** text.\n\n- one\n\n- two\n\n1. first\n\n```python\nx = 1\n\ny = 2\n```\n\n> quoted";
+  const md = "## Title\n\nSome `code`, and **bold** text.\n\n- one\n\n- two\n\n1. first\n\n```python\nx = 1\n\ny = 2\n```\n\n> quoted";
   // feed in awkward pieces to exercise the buffering
   for (let i = 0; i < md.length; i += 7) r.push(md.slice(i, i + 7));
   r.end();
   const plain = stripAnsi(out);
-  const want = ["Title", "code", "bold", `${I.bullet} one`, `${I.bullet} two`, "1. first", "╭─ python", "│ x = 1", "│ y = 2", "╰", "▍ quoted"];
+  const want = ["Title", "code, and", "bold text.", `${I.bullet} one`, `${I.bullet} two`, "1. first", "╭─ python", "│ x = 1", "│ y = 2", "╰", "▍ quoted"];
   for (const w of want) if (!plain.includes(w)) throw new Error(`missing "${w}" in:\n${plain}`);
   if (/\n\n\s+• two/.test(plain)) throw new Error("blank line kept between list items");
   if (plain.includes("**") || plain.includes("`")) throw new Error("markdown markers leaked");

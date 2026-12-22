@@ -16,7 +16,8 @@
     "templlm": "bin/cli.js"
   },
   "scripts": {
-    "postinstall": "node scripts/postinstall.js"
+    "postinstall": "node scripts/postinstall.js",
+    "test": "node scripts/render.js && node scripts/tui.check.js"
   },
   "files": [
     "bin/",
@@ -24,7 +25,8 @@
     "run.py",
     "requirements.txt",
     "scripts/",
-    "!**/__pycache__"
+    "!**/__pycache__",
+    "!scripts/*.check.js"
   ],
   "engines": {
     "node": ">=18.3"

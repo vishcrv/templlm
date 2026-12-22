@@ -115,26 +115,24 @@ templlm -c "summarise this file: $(cat notes.txt)"                             #
 templlm -g "write a README for this script" > README.draft.md                 # piped: plain markdown
 ```
 
-**Interactive chat.** Run `templlm` with nothing after it. Context is kept across messages, and each site keeps its own conversation, so switching back continues where you left off.
-
-```
-$ templlm
-claude ❯ how do I reverse a linked list in Go?
-  …answer with a boxed code block…
-  ● Claude · 6.2s · 14% of 5h used
-
-claude ❯ /gpt
-  ❯ ● ChatGPT
-chatgpt ❯ same question, but in Rust
-```
+**Interactive chat.** Run `templlm` with nothing after it for a full-screen chat: streamed markdown answers, a header with the site, chat title and 5-hour quota, and an input box that grows for multi-line prompts. Context is kept across messages, and each site keeps its own conversation, so switching back continues where you left off.
 
 | In the chat | Does |
 |---|---|
+| `/` | command palette (↑/↓ to pick, Tab to complete) |
 | `/gpt` · `/claude` | switch site |
 | `/new` | fresh chat on the current site |
-| `/session my-app` | remember this chat under a name ([sessions](#sessions)) |
-| `/usage` | show your account limits |
-| `/exit` | leave (Ctrl+C works too) |
+| `/resume` | search your account's chats and open one, history included |
+| `/rename <title>` · `/delete` | rename or delete the current chat in your account |
+| `/copy` | copy the last answer to the clipboard |
+| `/export [file]` | save the chat as markdown |
+| `/session my-app` | remember this chat under a name ([sessions](#sessions)); `/session off` to leave |
+| `/usage` | quota bars for both accounts (`r` refreshes) |
+| `/docs` · `/clear` · `/exit` | REST API cheat sheet · clear the screen · leave |
+| `!git status` | run a shell command inline (PowerShell on Windows) |
+| `?` | all keyboard shortcuts |
+
+Keys: Enter sends, Ctrl+J or Alt+Enter adds a line (pasted text keeps its lines), Ctrl+P / Ctrl+N walk your prompt history (kept in `~/.templlm/history.json`), PgUp / PgDn scroll, Ctrl+C clears the input and quits on an empty one.
 
 ---
 
@@ -310,7 +308,7 @@ templlm -c "prompt"       ask Claude   (--claude)
 templlm -g "prompt"       ask ChatGPT  (--gpt)
 templlm -s my-app "…"     continue a named session's chat (works with -c / -g, or no prompt for a chat)
 templlm -- "-x prompt"    a prompt that starts with "-"
-templlm                   interactive chat: /gpt /claude /new /session /usage /exit
+templlm                   full-screen chat: / commands, ! shell, ? keys
 templlm init              setup wizard: Chrome, logins, default site (also: setup)
 templlm use <site>        set the default site: chatgpt | claude
 templlm usage             account limits for both sites (-r / --refresh to fetch now)

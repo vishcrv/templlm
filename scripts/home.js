@@ -52,4 +52,21 @@ function setEnv(key, value) {
   fs.writeFileSync(ENV_PATH, env);
 }
 
-module.exports = { HOME, ENV_PATH, LOG_FILE, USAGE_FILE, migrate, profileDir, readEnv, setEnv };
+const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };
+const readUsage = () => readJson(USAGE_FILE, {});
+
+// Named sessions, read straight from ~/.templlm/sessions (no server needed)
+const SESSIONS_DIR = path.join(HOME, "sessions");
+const SESSION_RE   = /^[A-Za-z0-9_][\w.-]{0,63}$/;   // same rule as the API
+function readSessions() {
+  const out = {};
+  try {
+    for (const f of fs.readdirSync(SESSIONS_DIR)) {
+      if (f.endsWith(".json")) out[f.slice(0, -5)] = readJson(path.join(SESSIONS_DIR, f), {});
+    }
+  } catch {}
+  return out;
+}
+
+module.exports = { HOME, ENV_PATH, LOG_FILE, USAGE_FILE, SESSIONS_DIR, SESSION_RE, migrate, profileDir,
+                   readEnv, setEnv, readJson, readUsage, readSessions };

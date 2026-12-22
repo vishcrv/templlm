@@ -119,4 +119,28 @@ function api(method, urlPath, body, { json = true } = {}) {
   });
 }
 
-module.exports = { ensureDeps, startServer, api, PORT };
+// Read an /ask/stream SSE response: onDelta(text) per chunk, resolves with the `done` event's data
+function readSSE(res, onDelta) {
+  return new Promise((resolve, reject) => {
+    let event = "", buf = "";
+    res.on("data", chunk => {
+      buf += chunk.toString();
+      const lines = buf.split("\n");
+      buf = lines.pop();
+      for (const line of lines) {
+        const t = line.trim();
+        if (t.startsWith("event:")) { event = t.slice(6).trim(); continue; }
+        if (!t.startsWith("data:")) continue;
+        let data;
+        try { data = JSON.parse(t.slice(5)); } catch { continue; }
+        if (event === "message") onDelta(data.delta ?? "");
+        else if (event === "done") resolve(data);
+        else if (event === "error") reject(new Error(data.error || "Server error"));
+      }
+    });
+    res.on("end", () => resolve({}));
+    res.on("error", reject);
+  });
+}
+
+module.exports = { ensureDeps, startServer, api, readSSE, PORT };

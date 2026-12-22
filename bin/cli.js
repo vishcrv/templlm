@@ -5,13 +5,13 @@ const fs       = require("fs");
 const path     = require("path");
 const readline = require("readline");
 const { parseArgs } = require("util");
-const { c, I, SITES, siteTag, spinner, width } = require("../scripts/ui");
+const { c, I, SITES, siteTag, spinner, width, fmtAgo, quotaHint, usageLines } = require("../scripts/ui");
 const { createRenderer } = require("../scripts/render");
 const { runTui } = require("../scripts/tui");
 const { printApiDocs } = require("../scripts/docs");
 const { isPortOpen, getMode, ensureBrowser } = require("../scripts/browser");
-const { startServer, api, PORT } = require("../scripts/deps");
-const { HOME, ENV_PATH, LOG_FILE, USAGE_FILE, migrate, readEnv, setEnv } = require("../scripts/home");
+const { startServer, api, readSSE, PORT } = require("../scripts/deps");
+const { HOME, ENV_PATH, LOG_FILE, SESSIONS_DIR, SESSION_RE, migrate, readEnv, setEnv, readUsage, readSessions } = require("../scripts/home");
 const { version } = require("../package.json");
 
 const ALIAS = { gpt: "chatgpt", chatgpt: "chatgpt", claude: "claude" };
@@ -41,21 +41,7 @@ async function ensureBackend() {
   if (!(await isPortOpen(PORT)) && !(await startServer())) process.exit(1);
 }
 
-// ── Usage data ────────────────────────────────────────────────────────────────
-
-const readUsage = () => { try { return JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch { return {}; } };
-
-// Named sessions, read straight from ~/.templlm/sessions (no server needed)
-const SESSIONS_DIR = path.join(HOME, "sessions");
-function readSessions() {
-  const out = {};
-  try {
-    for (const f of fs.readdirSync(SESSIONS_DIR)) {
-      if (f.endsWith(".json")) try { out[f.slice(0, -5)] = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, f), "utf8")); } catch {}
-    }
-  } catch {}
-  return out;
-}
+// ── Sessions & usage ──────────────────────────────────────────────────────────
 
 function sessionsCmd(sub, name) {
   if (sub === "forget" || sub === "rm") {
@@ -77,63 +63,7 @@ function sessionsCmd(sub, name) {
   console.log(`\n  ${c.dim}continue one: templlm -s <name>  ·  forget one: templlm sessions forget <name>${c.reset}\n`);
 }
 
-const LABELS = {
-  "5h": "5-hour window", "7d": "weekly", reason: "thinking", image_gen: "images",
-  deep_research: "deep research", file_upload: "file uploads", paste_text_to_file: "long pastes",
-  codex_primary: "codex", codex_secondary: "codex (2nd)",
-};
-
-const pctColor = p => p >= 90 ? c.red : p >= 70 ? c.yellow : c.green;
-
-// One-line quota hint for the answer footer
-function quotaHint(site) {
-  const l = readUsage()[site]?.limits || {};
-  const w = l["5h"] || l.five_hour;
-  if (w?.used_percent != null) return `${pctColor(w.used_percent)}${w.used_percent}%${c.reset}${c.dim} of 5h used`;
-  if (l.reason?.remaining != null) return `${l.reason.remaining} thinking left`;
-  return "";
-}
-
-function fmtIn(iso) {
-  const ms = Date.parse(iso) - Date.now();
-  if (!(ms > 0)) return "";
-  const m = Math.round(ms / 60000), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
-}
-
-function fmtAgo(iso) {
-  if (!iso) return "never";
-  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
-}
-
-function printUsage(data) {
-  for (const site of Object.keys(SITES)) {
-    const u = data[site] || {};
-    const tags = [u.plan && `${u.plan} plan`, u.status?.replace(/_/g, " "), `updated ${fmtAgo(u.updated_at)}`].filter(Boolean);
-    console.log(`\n  ${c.bold}${siteTag(site)}  ${c.dim}${tags.join(" · ")}${c.reset}`);
-    if (u.error) console.log(`    ${c.red}${I.err} ${u.error.split("\n")[0]}${c.reset}`);
-    // windows (% used) first, then per-feature counts
-    const limits = Object.entries(u.limits || {}).sort(([, a], [, b]) => (b.used_percent != null) - (a.used_percent != null));
-    if (!limits.length) console.log(`    ${c.dim}no data yet: ask it something, or run templlm usage --refresh${c.reset}`);
-    for (const [k, v] of limits) {
-      const label = (LABELS[k] || k.replace(/_/g, " ")).padEnd(15);
-      const reset = fmtIn(v.resets_at);
-      let amount;
-      if (v.used_percent != null) {
-        const pct  = Math.max(0, Math.min(100, v.used_percent));
-        const fill = Math.round(pct / 5);
-        amount = `${pctColor(pct)}${"━".repeat(fill)}${c.surface}${"─".repeat(20 - fill)}${c.reset} ${pctColor(pct)}${String(Math.round(pct)).padStart(3)}%${c.reset}`;
-      } else {
-        const n = v.remaining ?? "?";
-        amount = `${n === 0 ? c.red : c.text}${String(n).padStart(25)}${c.reset} ${c.dim}left${c.reset}`;
-      }
-      console.log(`    ${c.subtext}${label}${c.reset} ${amount}  ${c.dim}${reset && `${I.clock} ${reset}`}${c.reset}`);
-    }
-    if (u.model_limits) console.log(`    ${c.dim}model limits: ${JSON.stringify(u.model_limits)}${c.reset}`);
-  }
-  console.log();
-}
+const printUsage = data => { for (const l of usageLines(data, "  ")) console.log(l); console.log(); };
 
 async function usage(refresh) {
   if (!refresh) return printUsage(readUsage());
@@ -155,40 +85,18 @@ async function streamResponse(site, prompt, extra) {
     res = await api("POST", `/${site}/ask/stream`, { prompt, ...extra }, { json: false });
   } catch (e) { spin.stop(); throw e; }
 
-  let event = "", buf = "", started = false;
-
-  const done = await new Promise((resolve, reject) => {
-    res.on("data", chunk => {
-      buf += chunk.toString();
-      const lines = buf.split("\n");
-      buf = lines.pop();
-
-      for (const line of lines) {
-        const t = line.trim();
-        if (t.startsWith("event:")) { event = t.slice(6).trim(); continue; }
-        if (!t.startsWith("data:"))  continue;
-
-        let data;
-        try { data = JSON.parse(t.slice(5)); } catch { continue; }
-
-        if (event === "message") {
-          if (!started) { spin.stop(); started = true; if (TTY) process.stdout.write("\n"); }
-          r.push(data.delta ?? "");
-        }
-        else if (event === "done")  resolve(data);
-        else if (event === "error") { spin.stop(); reject(new Error(data.error || "Server error")); }
-      }
+  let started = false, done;
+  try {
+    done = await readSSE(res, delta => {
+      if (!started) { spin.stop(); started = true; if (TTY) process.stdout.write("\n"); }
+      r.push(delta);
     });
-    res.on("end", () => resolve({}));
-    res.on("error", e => { spin.stop(); reject(e); });
-  });
-
-  spin.stop();
+  } finally { spin.stop(); }
   r.end();
   if (TTY) {
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     const bits = [siteTag(site) + c.dim, extra.session && `${c.lavender}◆ ${extra.session}${c.reset}${c.dim}`,
-                  `${secs}s`, quotaHint(site)].filter(Boolean);
+                  `${secs}s`, quotaHint(readUsage()[site])].filter(Boolean);
     process.stdout.write(`\n  ${c.dim}${bits.join(` ${c.surface}·${c.reset}${c.dim} `)}${c.reset}\n`);
   } else {
     process.stdout.write("\n");
@@ -201,7 +109,6 @@ async function streamResponse(site, prompt, extra) {
 const REPL_CMDS = [["/gpt", "ChatGPT"], ["/claude", "Claude"], ["/new", "fresh chat"], ["/session", "name it"],
                    ["/usage", "limits"], ["/exit", "leave"]];
 const replHelp  = () => REPL_CMDS.map(([k, v]) => `${c.mauve}${k}${c.reset} ${c.dim}${v}${c.reset}`).join(`${c.surface}  ·  ${c.reset}`);
-const SESSION_RE = /^[A-Za-z0-9_][\w.-]{0,63}$/;   // same rule as the API
 
 async function repl(startSite, startSession) {
   if (process.stdin.isTTY && process.stdout.isTTY) {
@@ -259,7 +166,7 @@ async function repl(startSite, startSession) {
         session = name;
         const known = readSessions()[name];
         console.log(`  ${c.dim}${I.prompt}${c.reset} ${c.lavender}◆ ${name}${c.reset}  ${c.dim}${known
-          ? `continuing: ${Object.keys(known.chats).map(k => SITES[k]?.name || k).join(", ")}`
+          ? `continuing: ${Object.keys(known.chats || {}).map(k => SITES[k]?.name || k).join(", ")}`
           : "new session; its chats are remembered"}${c.reset}`);
       }
       setPrompt(); rl.prompt(); return;
@@ -298,7 +205,7 @@ ${head("Ask")}
 ${row('templlm "question"', "your default site, new chat")}
 ${row('templlm -c "question"', "Claude")}
 ${row('templlm -g "question"', "ChatGPT")}
-${row("templlm", "full-screen chat: /resume /rename /clear /delete /new /docs · ? shortcuts · ! bash")}
+${row("templlm", "full-screen chat: / commands (resume, copy, export…) · ! shell · ? keys")}
 ${row('templlm -s my-app …', "named session: continue its chats (with a prompt, -c, -g, or chat)")}
 ${head("Manage & API")}
 ${row("templlm docs", "REST API endpoints, contracts & curl examples")}
